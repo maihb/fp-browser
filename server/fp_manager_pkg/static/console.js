@@ -91,7 +91,8 @@ let state = {
   palette: SWATCH_FALLBACK,
   agent_active_id: null,
   public_gateway_url: '',
-  desktop_screen: { width: 1920, height: 1080, taskbar_height: 40 }
+  desktop_screen: { width: 1920, height: 1080, taskbar_height: 40 },
+  desktop_access: { rdp_port: 0, rdp_user: 'admin', novnc_port: 0, novnc_enabled: true }
 };
 let curView = 'envs';
 let statusFilter = 'all';
@@ -102,6 +103,8 @@ let editingTags = [];
 let proxyDirty = false;
 let pickedColor = 'blue';
 let menuTargetId = null;
+let renamingId = null;
+let renameDraft = '';
 let csrfToken = '';
 let isAuthed = false;
 let pollTimer = null;
@@ -178,7 +181,7 @@ function enterAppShell(newCsrf) {
   syncPageTitle();
   if (!pollTimer) {
     pollTimer = setInterval(() => {
-      if (isAuthed && !editingId && !menuTargetId) loadProfiles();
+      if (isAuthed && !editingId && !menuTargetId && !renamingId) loadProfiles();
     }, 4000);
   }
 }
@@ -270,6 +273,10 @@ function applyProfilesPayload(data) {
   if (Array.isArray(data.palette) && data.palette.length) state.palette = data.palette;
   if (data.desktop_screen && data.desktop_screen.width && data.desktop_screen.height) {
     state.desktop_screen = data.desktop_screen;
+  }
+  if (data.desktop_access) {
+    state.desktop_access = data.desktop_access;
+    renderDesktopNav();
   }
   state.agent_active_id = data.agent_active_id || null;
   if (data.public_gateway_url) state.public_gateway_url = data.public_gateway_url;
@@ -412,6 +419,157 @@ function platLabel(p) {
   return p || '-';
 }
 
+/* Remote desktop entry points */
+function desktopHost() {
+  const h = window.location.hostname || '127.0.0.1';
+  return h.includes(':') && !h.startsWith('[') ? '[' + h + ']' : h;
+}
+
+function renderDesktopNav() {
+  const acc = state.desktop_access;
+  const rdp = document.getElementById('navRdp');
+  const vnc = document.getElementById('navNovnc');
+  if (rdp) rdp.hidden = !acc.rdp_port;
+  if (vnc) {
+    vnc.hidden = !acc.novnc_enabled;
+    vnc.href = acc.novnc_port ? ('http://' + desktopHost() + ':' + acc.novnc_port + '/') : '/';
+  }
+}
+
+function rdpSettings() {
+  const acc = state.desktop_access;
+  return [
+    ['full address', 's', desktopHost() + ':' + acc.rdp_port],
+    ['username', 's', acc.rdp_user || 'admin'],
+    ['desktopwidth', 'i', state.desktop_screen.width],
+    ['desktopheight', 'i', state.desktop_screen.height],
+    ['screen mode id', 'i', 1],
+    ['use multimon', 'i', 0],
+    ['redirectclipboard', 'i', 1],
+    ['drivestoredirect', 's', ''],
+    ['audiomode', 'i', 2],
+    ['connection type', 'i', 6],
+    ['networkautodetect', 'i', 0],
+    ['prompt for credentials on client', 'i', 1]
+  ];
+}
+
+async function copyRdpPassword() {
+  try {
+    const cred = await api('api/auth/rdp-credential', { method: 'POST', body: '{}' });
+    return await writeClipboard(cred.password);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function openRdp() {
+  // rdp:// 由 macOS / iOS / Android 的 Windows App 注册；Windows 自带客户端只认 .rdp 文件。
+  if (!/Mac|iPhone|iPad|Android/i.test(navigator.userAgent)) {
+    await downloadRdpFile();
+    return;
+  }
+  const copied = await copyRdpPassword();
+  toast(copied ? '正在打开远程桌面，密码已复制' : '正在打开远程桌面，密码未能复制');
+  window.location.href = 'rdp://' + rdpSettings()
+    .filter(it => it[2] !== '')
+    .map(it => encodeURIComponent(it[0]) + '=' + it[1] + ':' + encodeURIComponent(it[2]).replace(/%3A/g, ':'))
+    .join('&');
+}
+
+async function downloadRdpFile() {
+  const copied = await copyRdpPassword();
+  const body = rdpSettings().map(it => it[0] + ':' + it[1] + ':' + it[2]).join('\r\n') + '\r\n';
+  const url = URL.createObjectURL(new Blob([body], { type: 'application/x-rdp' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fp-browser.rdp';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast(copied ? '已下载 .rdp 文件，密码已复制' : '已下载 .rdp 文件，密码未能复制');
+}
+
+/* Inline rename: only ever sends the name */
+function startRename(id) {
+  closeRowMenu();
+  const p = state.profiles.find(x => x.id === id);
+  if (!p) return;
+  renamingId = id;
+  renameDraft = p.name || '';
+  render();
+  const inp = document.getElementById('renameInput');
+  if (inp) inp.select();
+}
+
+function cancelRename() {
+  renamingId = null;
+  renameDraft = '';
+  render();
+}
+
+function handleRenameKeydown(ev) {
+  if (ev.isComposing || ev.keyCode === 229) return;
+  if (ev.key === 'Escape') {
+    ev.stopPropagation();
+    cancelRename();
+  }
+}
+
+async function submitRename(ev) {
+  ev.preventDefault();
+  const id = renamingId;
+  const name = renameDraft.trim();
+  if (!id) return;
+  if (!name) {
+    toast('环境名称不能为空');
+    return;
+  }
+  try {
+    await api('api/profiles/' + encodeURIComponent(id) + '/rename', { method: 'POST', body: JSON.stringify({ name }) });
+    if (renamingId === id) {
+      renamingId = null;
+      renameDraft = '';
+    }
+    toast('名称已保存');
+    await loadProfiles();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* Exit IP */
+async function checkExit(id) {
+  const p = state.profiles.find(x => x.id === id);
+  if (p && p.exit) p.exit.checking = true;
+  render();
+  try {
+    await api('api/profiles/' + encodeURIComponent(id) + '/check-exit', { method: 'POST', body: '{}' });
+  } catch (e) {
+    toast(e.message);
+  }
+  await loadProfiles();
+}
+
+function exitLineHtml(p) {
+  const x = p.exit;
+  if (!p.running || !x) return '';
+  if (x.state === 'ok') {
+    const place = [x.country, x.city].filter(Boolean).join(' ');
+    const tip = ['出口 ' + x.ip, place, x.isp, x.timezone, '延迟 ' + x.latency_ms + ' ms', '点击重新检测'].filter(Boolean).join('\n');
+    const warn = x.timezone_match === false
+      ? '<div class="cell-secondary exit-warn" title="' + esc('环境时区 ' + p.timezone + '，出口所在时区 ' + x.timezone) + '">时区不符 · 出口 ' + esc(x.timezone) + '</div>'
+      : '';
+    return '<button type="button" class="exit-line" title="' + esc(tip) + '" onclick="checkExit(\'' + esc(p.id) + '\')">' +
+      '出口 <span class="mono exit-ip">' + esc(x.ip) + '</span>' +
+      (x.checking ? ' · 检测中…' : (place ? ' · ' + esc(place) : '')) +
+      '</button>' + warn;
+  }
+  if (x.state === 'error' && !x.checking) {
+    return '<button type="button" class="exit-line exit-err" title="' + esc(x.error) + '" onclick="checkExit(\'' + esc(p.id) + '\')">出口检测失败 · 点击重试</button>';
+  }
+  return '<div class="cell-secondary">正在查询出口 IP…</div>';
+}
+
 function render() {
   const all = state.profiles;
   const runCnt = all.filter(p => p.running).length;
@@ -488,7 +646,7 @@ function render() {
       }
     }
     if (!q) return true;
-    const hay = [p.id, p.name, pTags.join(' '), p.platform, p.lang, p.timezone, p.proxy_masked].join(' ').toLowerCase();
+    const hay = [p.id, p.name, pTags.join(' '), p.platform, p.lang, p.timezone, p.proxy_masked, (p.exit && p.exit.ip) || ''].join(' ').toLowerCase();
     return hay.includes(q);
   });
 
@@ -540,18 +698,21 @@ function render() {
       ? '<span class="status-wrap"><span class="dot dot-on"></span><span class="st-on">运行中</span><span class="st-tabs mono">' + (p.tabs_count || 0) + ' 页</span></span>'
       : '<span class="status-wrap"><span class="dot dot-off"></span><span class="st-off">已停止</span></span>';
 
-    let proxyHtml = '<div class="cell-secondary" style="margin-top:0">本机直连</div>';
+    const exitHtml = exitLineHtml(p);
+    let proxyHtml = exitHtml
+      ? '<div class="cell-primary">本机直连</div>' + exitHtml
+      : '<div class="cell-secondary" style="margin-top:0">本机直连</div>';
     if (p.proxy_apply_status === 'relay_error') {
       const dispPx = p.applied_proxy_masked || p.proxy_masked || '本地中继';
       proxyHtml = '<div class="cell-primary mono" title="' + esc(dispPx) + '">' + esc(dispPx) + '</div><div class="cell-secondary" style="color:var(--danger)">代理进程异常</div>';
     } else if (p.proxy_apply_status === 'pending_restart') {
       if (p.has_proxy) {
-        proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div><div class="cell-secondary" style="color:var(--amber)">配置待重启生效</div>';
+        proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div><div class="cell-secondary" style="color:var(--amber)">配置待重启生效</div>' + exitHtml;
       } else {
-        proxyHtml = '<div class="cell-primary">待切回本机直连</div><div class="cell-secondary" style="color:var(--amber)">原代理维持中 · 待重启生效</div>';
+        proxyHtml = '<div class="cell-primary">待切回本机直连</div><div class="cell-secondary" style="color:var(--amber)">原代理维持中 · 待重启生效</div>' + exitHtml;
       }
     } else if (p.proxy_apply_status === 'applied') {
-      proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div><div class="cell-secondary" style="color:#047857">代理已生效</div>';
+      proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div>' + (exitHtml || '<div class="cell-secondary" style="color:#047857">代理已生效</div>');
     } else if (p.has_proxy) {
       proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div><div class="cell-secondary">已配置 · 启动后生效</div>';
     }
@@ -603,8 +764,17 @@ function render() {
             '<span class="color-bar" style="background:' + esc(p.color_hex || '#2563EB') + '"></span>' +
             '<div class="env-main">' +
               '<div class="env-title-row">' +
-                '<button type="button" class="env-name-btn" onclick="openEditor(\'' + esc(p.id) + '\')">' + esc(p.name) + '</button>' +
-                tags.join('') +
+                (renamingId === p.id
+                  ? '<form class="rename-form" onsubmit="submitRename(event)">' +
+                      '<input id="renameInput" class="field-input" type="text" maxlength="64" autocomplete="off" aria-label="环境名称" value="' + esc(renameDraft) + '" oninput="renameDraft=this.value" onkeydown="handleRenameKeydown(event)">' +
+                      '<button type="submit" class="btn-icon" title="保存名称 (Enter)" aria-label="保存名称"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#047857" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5,8.5 6.6,11.5 12.5,4.8"/></svg></button>' +
+                      '<button type="button" class="btn-icon" onclick="cancelRename()" title="取消 (Esc)" aria-label="取消">×</button>' +
+                    '</form>'
+                  : '<button type="button" class="env-name-btn" onclick="openEditor(\'' + esc(p.id) + '\')">' + esc(p.name) + '</button>' +
+                    '<button type="button" class="btn-icon env-rename-btn" onclick="startRename(\'' + esc(p.id) + '\')" title="改名（只改名称，不影响其他配置）" aria-label="改名">' +
+                      '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z"/></svg>' +
+                    '</button>' +
+                    tags.join('')) +
               '</div>' +
               '<div class="env-sub-row"><span class="env-id-txt mono">' + esc(p.id) + '</span>' + rowTagHtml + '</div>' +
             '</div>' +
@@ -626,6 +796,14 @@ function render() {
       '</tr>'
     );
   }).join('');
+
+  if (renamingId) {
+    const inp = document.getElementById('renameInput');
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  }
 }
 
 function renderApiView(authList) {
@@ -663,13 +841,25 @@ function renderApiView(authList) {
   ).join('');
 }
 
-async function copyText(txt) {
+async function writeClipboard(txt) {
   try {
     await navigator.clipboard.writeText(txt);
-    toast('已复制: ' + txt);
-  } catch (_) {
-    toast(txt);
-  }
+    return true;
+  } catch (_) {}
+  // 局域网 http 地址不是安全上下文，没有 navigator.clipboard，退回旧接口。
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) {}
+  ta.remove();
+  return ok;
+}
+
+async function copyText(txt) {
+  toast(await writeClipboard(txt) ? ('已复制: ' + txt) : txt);
 }
 
 async function saveDefaultRoute() {
@@ -760,6 +950,7 @@ function openRowMenu(ev, id) {
 
   const items = [];
   items.push('<button class="ctx-item" onclick="closeRowMenu();openEditor(\'' + esc(id) + '\')"><span>编辑配置</span></button>');
+  items.push('<button class="ctx-item" onclick="startRename(\'' + esc(id) + '\')"><span>改名</span></button>');
   items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'open-check\')"><span>打开指纹自检页</span></button>');
   if (p.handoff && p.handoff.state === 'pending') {
     items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'resume\')"><span>完成人工接管</span></button>');

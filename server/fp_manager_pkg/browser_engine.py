@@ -280,6 +280,18 @@ class BrowserEngineAdapter:
             args.append("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost , EXCLUDE ::1")
         return args
 
+    def build_startup_args(self, prof_snap: dict) -> list[str]:
+        """Reopen the previous tabs when a saved session exists, otherwise start on `startup_url`.
+
+        A URL on the command line would open as one extra tab next to the restored ones, so only one of the two is used.
+        """
+        sessions = Path(str(prof_snap["user_data_dir"])) / "Default" / "Sessions"
+        try:
+            has_session = any(p.stat().st_size > 0 for p in sessions.glob("Session_*"))
+        except OSError:
+            has_session = False
+        return ["--restore-last-session"] if has_session else [self.startup_url]
+
     def build_fingerprint_args(self, prof_snap: dict) -> list[str]:
         raise NotImplementedError
 
@@ -338,7 +350,7 @@ class BrowserEngineAdapter:
         )
         fp_args = self.build_fingerprint_args(prof_snap)
         prefix_len = 2 if (len(common_args) >= 2 and common_args[1] == "--no-sandbox") else 1
-        args = common_args[:prefix_len] + fp_args + common_args[prefix_len:] + [self.startup_url]
+        args = common_args[:prefix_len] + fp_args + common_args[prefix_len:] + self.build_startup_args(prof_snap)
         return BrowserLaunchSpec(
             binary=cfg.CHROME_BIN,
             args=args,
@@ -460,7 +472,7 @@ class ApostateChromiumEngine(BrowserEngineAdapter):
             fp_args.append("--fingerprint-webrtc-udp=block")
 
         prefix_len = 2 if (len(common_args) >= 2 and common_args[1] == "--no-sandbox") else 1
-        args = common_args[:prefix_len] + fp_args + common_args[prefix_len:] + [self.startup_url]
+        args = common_args[:prefix_len] + fp_args + common_args[prefix_len:] + self.build_startup_args(prof_snap)
         return BrowserLaunchSpec(
             binary=cfg.CHROME_BIN,
             args=args,

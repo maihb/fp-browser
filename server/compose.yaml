@@ -26,6 +26,8 @@ services:
       TLS_CN: "${TLS_CN:-fp-browser.local}"
       ENABLE_NOVNC: "${ENABLE_NOVNC:-true}"
       RDP_USER: "${RDP_USER:-admin}"
+      PUBLIC_RDP_PORT: "${PUBLIC_RDP_PORT:-${RDP_PORT:-53389}}"
+      PUBLIC_NOVNC_PORT: "${PUBLIC_NOVNC_PORT:-}"
       RDP_PASSWORD: "${RDP_PASSWORD:?Please set RDP_PASSWORD in .env}"
       VNC_PASSWORD: "${VNC_PASSWORD:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}"

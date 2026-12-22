@@ -735,6 +735,11 @@ class ClusterTestEnv:
         if self.vnc_secret_file_content is not None:
             self.vnc_secret_path.write_text(self.vnc_secret_file_content, encoding="utf-8")
 
+        # Exit-IP lookups must never leave the test machine
+        p_exit = mock.patch("fp_manager_pkg.exit_probe.probe_exit_info", side_effect=ConnectionError("disabled in tests"))
+        p_exit.start()
+        self._patches.append(p_exit)
+
         # Patch X11 window operations for headless cross-platform test execution
         p_x11 = mock.patch.object(self.fp_manager, "_x11_sync_handoff_sync", return_value=True)
         p_x11.start()

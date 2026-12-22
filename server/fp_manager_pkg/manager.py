@@ -21,7 +21,9 @@ from . import x11_bridge
 from .agent_lease import AgentLeaseMixin
 from .auth import AdminAuthMixin
 from .browser_engine import BrowserEngineAdapter, CdpBridgeForwarder, get_browser_engine
+from .exit_probe import ExitInfoMixin
 from .handoff import HandoffMixin
+from .session_resume import SessionResumeMixin
 
 
 class ProfileRuntime:
@@ -58,9 +60,16 @@ class ProfileRuntime:
         self.launched_media_device_mode = launched_media_device_mode
         self.runtime_metadata = dict(runtime_metadata) if runtime_metadata else {}
         self.started_at = cfg.utc_now_iso()
+        # 出口 IP 缓存挂在运行实例上：浏览器停掉就作废，换代理节点时按 exit_proxy 判旧。
+        self.exit_info: dict | None = None
+        self.exit_error = ""
+        self.exit_proxy: str | None = None
+        self.exit_checked_at = ""
+        self.exit_checked_mono = 0.0
+        self.exit_task: asyncio.Task | None = None
 
 
-class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
+class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin, ExitInfoMixin, SessionResumeMixin):
     """
     Global lock ordering invariant (deadlock-free):
         config_lock(env_id) -> profile_lock(env_id) -> state_lock
@@ -93,6 +102,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
         )
         self._init_lease_state()
         self._init_handoff_state()
+        self._init_resume_state()
 
     def _get_profile_lock(self, env_id: str) -> asyncio.Lock:
         if env_id not in self.profile_locks:
@@ -368,6 +378,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             if self.runtimes.get(env_id) is rt:
                 self.runtimes.pop(env_id, None)
                 self._bump_epoch_locked(env_id)
+                self.remember_running()
 
     async def _start_profile_locked(self, env_id: str, focus_window: bool = False, from_agent: bool = False) -> dict:
         if self.shutting_down:
@@ -507,6 +518,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             latest_prof = self.find_profile(env_id)
         if not latest_prof:
             raise KeyError(f"工作区 '{env_id}' 不存在")
+        self.remember_running()
         return latest_prof
 
     async def _post_start_focus(self, env_id: str, focus_window: bool, from_agent: bool) -> None:
@@ -565,6 +577,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             if rt.relay is not None:
                 await rt.relay.stop()
             cfg.log(f"工作区 {env_id} 已停止")
+            self.remember_running()
 
         return next_focus
 
@@ -789,7 +802,10 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             profs_raw = [dict(p) for p in self.state.get("profiles", [])]
         out = []
         for prof in profs_raw:
-            out.append(await self.serialize_profile(prof, active_id))
+            item = await self.serialize_profile(prof, active_id)
+            # 只给管理台；serialize_profile 也供 Agent 网关使用，不往那边带出口信息。
+            item["exit"] = self._public_exit(self.runtimes.get(prof["id"]))
+            out.append(item)
         palette_out = [{"key": k, "label": lbl, "hex": hx} for k, lbl, hx in cfg.PALETTE_LIST]
         scr_w, scr_h = fingerprint_env.get_desktop_screen_size()
         return {
@@ -799,6 +815,12 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             "handoff_head_id": head_id,
             "handoff_queue": h_queue,
             "public_gateway_url": cfg.PUBLIC_GATEWAY_URL,
+            "desktop_access": {
+                "rdp_port": cfg.PUBLIC_RDP_PORT,
+                "rdp_user": cfg.RDP_USER,
+                "novnc_port": cfg.PUBLIC_NOVNC_PORT,
+                "novnc_enabled": bool(self.get_vnc_secret()),
+            },
             "desktop_screen": {"width": scr_w, "height": scr_h, "taskbar_height": cfg.TASKBAR_HEIGHT_PX},
             "palette": palette_out,
             "profiles": out,
@@ -1198,6 +1220,29 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin):
             if want_immediate_restart and was_running:
                 await self._post_start_focus(env_id, focus_window=False, from_agent=False)
             return prof
+
+    async def rename_profile(self, env_id: str, payload: dict) -> dict:
+        """Change the display name only. Any other key is rejected, so a rename can never touch fingerprint or proxy."""
+        if not isinstance(payload, dict):
+            raise ValueError("请求体必须为 JSON 对象")
+        extra = sorted(str(k) for k in payload if k != "name")
+        if extra:
+            raise ValueError(f"改名接口只接受 name，不能同时修改: {', '.join(extra)}")
+        raw = payload.get("name")
+        name = raw.strip() if isinstance(raw, str) else ""
+        if not name:
+            raise ValueError("环境名称不能为空")
+        if len(name) > 64 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+            raise ValueError("环境名称最多 64 个字符，且不能包含换行等控制字符")
+        async with self._get_config_lock(env_id):
+            async with self.state_lock:
+                prof = self.find_profile(env_id)
+                if not prof:
+                    raise KeyError(f"工作区 '{env_id}' 不存在")
+                if prof["name"] != name:
+                    prof["name"] = name
+                    self.save_state_sync()
+                return prof
 
     async def delete_profile(self, env_id: str) -> None:
         if env_id == "env-01":

@@ -34,6 +34,10 @@ SINGBOX_TMP_DIR: Path
 INTERNAL_TOKEN_FILE: Path
 INTERNAL_TOKEN_PATH: Path
 VNC_SECRET_FILE: Path
+RDP_SECRET_FILE: Path
+PUBLIC_RDP_PORT: int
+PUBLIC_NOVNC_PORT: int
+RDP_USER: str
 ADMIN_SESSION_COOKIE: str
 ADMIN_SESSION_TTL_SEC: int
 ADMIN_COOKIE_REFRESH_INTERVAL_SEC: int
@@ -92,12 +96,23 @@ def normalize_cdp_bind_addr(raw: str | None) -> str:
     return ip.compressed
 
 
+def _env_port(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    val = int(raw)
+    if not 0 <= val <= 65535:
+        raise ValueError(f"{name} must be between 0 and 65535")
+    return val
+
+
 _RELOADED_CONFIG_KEYS: tuple[str, ...] = (
     "PROFILE_ROOT", "MANAGER_DIR", "ENVS_DIR", "PROFILES_FILE",
     "MANAGER_HOST", "MANAGER_PORT", "PUBLIC_GATEWAY_URL",
     "DEFAULT_SEED", "DEFAULT_PLATFORM", "DEFAULT_LANG", "DEFAULT_TIMEZONE",
     "GL_BACKEND", "CHROME_BIN", "SINGBOX_BIN", "XRAY_BIN", "SINGBOX_TMP_DIR",
-    "INTERNAL_TOKEN_FILE", "INTERNAL_TOKEN_PATH", "VNC_SECRET_FILE",
+    "INTERNAL_TOKEN_FILE", "INTERNAL_TOKEN_PATH", "VNC_SECRET_FILE", "RDP_SECRET_FILE",
+    "PUBLIC_RDP_PORT", "PUBLIC_NOVNC_PORT", "RDP_USER",
     "ADMIN_SESSION_COOKIE", "ADMIN_SESSION_TTL_SEC", "ADMIN_COOKIE_REFRESH_INTERVAL_SEC",
     "LOGIN_RL_WINDOW_SEC", "LOGIN_RL_MAX_FAILS", "LOGIN_RL_GLOBAL_MAX_FAILS", "LOGIN_RL_MAX_KEYS",
     "DESKTOP_TICKET_TTL_SEC",
@@ -119,7 +134,8 @@ def reload_from_env() -> None:
     global MANAGER_HOST, MANAGER_PORT, PUBLIC_GATEWAY_URL
     global DEFAULT_SEED, DEFAULT_PLATFORM, DEFAULT_LANG, DEFAULT_TIMEZONE
     global GL_BACKEND, CHROME_BIN, SINGBOX_BIN, XRAY_BIN, SINGBOX_TMP_DIR
-    global INTERNAL_TOKEN_FILE, INTERNAL_TOKEN_PATH, VNC_SECRET_FILE
+    global INTERNAL_TOKEN_FILE, INTERNAL_TOKEN_PATH, VNC_SECRET_FILE, RDP_SECRET_FILE
+    global PUBLIC_RDP_PORT, PUBLIC_NOVNC_PORT, RDP_USER
     global ADMIN_SESSION_COOKIE, ADMIN_SESSION_TTL_SEC, ADMIN_COOKIE_REFRESH_INTERVAL_SEC
     global LOGIN_RL_WINDOW_SEC, LOGIN_RL_MAX_FAILS, LOGIN_RL_GLOBAL_MAX_FAILS, LOGIN_RL_MAX_KEYS
     global DESKTOP_TICKET_TTL_SEC
@@ -158,6 +174,12 @@ def reload_from_env() -> None:
     INTERNAL_TOKEN_FILE = Path(os.environ.get("FP_INTERNAL_TOKEN_FILE", "/run/fp-internal.token"))
     INTERNAL_TOKEN_PATH = INTERNAL_TOKEN_FILE
     VNC_SECRET_FILE = Path(os.environ.get("FP_VNC_SECRET_FILE", "/run/fp-vnc.secret"))
+    RDP_SECRET_FILE = Path(os.environ.get("FP_RDP_SECRET_FILE", "/run/fp-rdp.secret"))
+    # 管理台“远程桌面”入口用的宿主机端口（容器内看不到端口映射，只能由 compose 告知）。
+    # NOVNC 为 0 表示走反向代理的 “/”，RDP 为 0 表示不提供 RDP 入口。
+    PUBLIC_RDP_PORT = _env_port("PUBLIC_RDP_PORT", 53389)
+    PUBLIC_NOVNC_PORT = _env_port("PUBLIC_NOVNC_PORT", 0)
+    RDP_USER = os.environ.get("RDP_USER", "").strip() or "admin"
     ADMIN_SESSION_COOKIE = "fp_admin_session"
     ADMIN_SESSION_TTL_SEC = max(60, int(os.environ.get("ADMIN_SESSION_TTL", "86400")))
     ADMIN_COOKIE_REFRESH_INTERVAL_SEC = min(3600, max(1, ADMIN_SESSION_TTL_SEC // 2))
@@ -226,6 +248,7 @@ _SCRUBBED_CHILD_ENV_KEYS = frozenset({
     "RDP_PASSWORD",
     "RDP_PW",
     "FP_VNC_SECRET_FILE",
+    "FP_RDP_SECRET_FILE",
 })
 
 
@@ -442,6 +465,23 @@ def load_and_unlink_vnc_secret(explicit_secret: str | None = None) -> str:
         return secret_val
     env_val = os.environ.get("VNC_PASSWORD") or os.environ.get("VNC_PW") or ""
     return env_val.rstrip("\r\n")
+
+
+def load_and_unlink_rdp_secret() -> str:
+    """Read the RDP password handed over by entrypoint.sh, then remove the file."""
+    secret_path = RDP_SECRET_FILE
+    secret_val = ""
+    try:
+        if secret_path.is_file():
+            secret_val = secret_path.read_text(encoding="utf-8").rstrip("\r\n")
+    except OSError as exc:
+        log(f"读取 RDP 凭据文件失败 ({secret_path}): {exc}")
+    finally:
+        try:
+            secret_path.unlink(missing_ok=True)
+        except OSError as exc:
+            log(f"清理 RDP 凭据文件失败 ({secret_path}): {exc}")
+    return secret_val
 
 
 def _sanitize_next_path(raw: str | None) -> str:

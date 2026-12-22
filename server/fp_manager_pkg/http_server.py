@@ -524,8 +524,24 @@ class AsyncHTTPServer:
                     {"ok": True, "password": vnc_pw},
                     extra_headers=[("Pragma", "no-cache")],
                 )
+        elif method == "POST" and path == "/api/auth/rdp-credential":
+            rdp_pw = self.mgr.get_rdp_secret()
+            if not rdp_pw:
+                await self._send_json(
+                    writer,
+                    404,
+                    {"ok": False, "error": "当前没有可用的 RDP 凭据", "error_code": "RDP_CREDENTIAL_MISSING"},
+                )
+            else:
+                await self._send_json(
+                    writer,
+                    200,
+                    {"ok": True, "user": cfg.RDP_USER, "password": rdp_pw},
+                    extra_headers=[("Pragma", "no-cache")],
+                )
         elif method == "GET" and path == "/api/profiles":
             slide_hdrs = self._maybe_slide_cookie_headers(sess, headers)
+            self.mgr.refresh_stale_exit_info()
             await self._send_json(
                 writer,
                 200,
@@ -597,6 +613,11 @@ class AsyncHTTPServer:
                 elif action == "force-release":
                     res = await self.mgr.admin_force_release(eid)
                     await self._send_json(writer, 200, res)
+                elif action == "rename":
+                    prof = await self.mgr.rename_profile(eid, self._parse_json_body(raw_body))
+                    await self._send_json(writer, 200, {"ok": True, "id": prof["id"], "name": prof["name"]})
+                elif action == "check-exit":
+                    await self._send_json(writer, 200, {"ok": True, "exit": await self.mgr.check_exit(eid)})
                 elif action == "open-check":
                     res = await self.mgr.open_check_tab(eid)
                     await self._send_json(writer, 200, res)
@@ -743,12 +764,7 @@ async def main() -> int:
     cfg.log(f"工作台 HTTP 服务已监听 {cfg.MANAGER_HOST}:{cfg.MANAGER_PORT}")
     decor_task = asyncio.create_task(mgr.run_decor_loop())
 
-    for prof in mgr.state.get("profiles", []):
-        if prof.get("auto_start"):
-            try:
-                await mgr.start_profile(prof["id"], focus_window=(prof["id"] == mgr.state.get("agent_active_id")))
-            except Exception as exc:
-                cfg.log(f"自动启动工作区 {prof['id']} 失败: {exc}")
+    await mgr.launch_startup_profiles()
 
     await stop_event.wait()
     decor_task.cancel()

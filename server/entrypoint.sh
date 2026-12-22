@@ -52,7 +52,7 @@ SCREEN_W=$(echo "$SCREEN_SIZE" | cut -d',' -f1)
 SCREEN_H=$(echo "$SCREEN_SIZE" | cut -d',' -f2)
 
 # Clean all stale locks, sockets & PID files across container restarts
-rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /tmp/.vncpasswd /run/fp-vnc.secret /run/dbus/pid /run/dbus/system_bus_socket
+rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /tmp/.vncpasswd /run/fp-vnc.secret /run/fp-rdp.secret /run/dbus/pid /run/dbus/system_bus_socket
 rm -f /run/xrdp*.pid /var/run/xrdp*.pid /run/xrdp/*.pid /var/run/xrdp/*.pid
 rm -rf /run/xrdp/sockdir
 rm -f /profile/SingletonLock /profile/SingletonCookie /profile/SingletonSocket /tmp/fp-panel-profile/Singleton*
@@ -245,6 +245,8 @@ if ! id "$RDP_USER" >/dev/null 2>&1; then
   useradd -m -s /bin/sh "$RDP_USER"
 fi
 printf '%s:%s\n' "$RDP_USER" "$RDP_PASSWORD" | chpasswd
+# Hand the RDP password to the manager (read once, then unlinked) so the console can copy it for the admin.
+(umask 077; printf '%s' "$RDP_PASSWORD" > /run/fp-rdp.secret)
 unset RDP_PASSWORD RDP_PW
 RDP_UID=$(id -u "$RDP_USER")
 if [ "$RDP_UID" != "0" ] && [ ! -e "/run/xrdp/sockdir/${RDP_UID}" ]; then

@@ -1,61 +1,74 @@
+# RFX 优先（文字最清晰）；更看重视频流畅时把 order 改为 [ "H.264", "RFX" ]。
 [codec]
-order = [ "H.264", "RFX" ]
+order = [ "RFX", "H.264" ]
 h264_encoder = "x264"
 
 [x264.default]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 1_600
-vbv_buffer_size = 110
-fps_num = 20
+vbv_max_bitrate = 16_000
+vbv_buffer_size = 4_000
+fps_num = 60
 fps_den = 1
-threads = 2
+threads = 4
 
 [x264.lan]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 2_400
-vbv_buffer_size = 160
-threads = 2
+vbv_max_bitrate = 16_000
+vbv_buffer_size = 4_000
+fps_num = 60
+fps_den = 1
+threads = 4
 
 [x264.wan]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 1_600
-vbv_buffer_size = 110
-threads = 2
+vbv_max_bitrate = 16_000
+vbv_buffer_size = 4_000
+fps_num = 60
+fps_den = 1
+threads = 4
 
 [x264.broadband_high]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 1_600
-vbv_buffer_size = 110
-threads = 2
+vbv_max_bitrate = 16_000
+vbv_buffer_size = 4_000
+fps_num = 60
+fps_den = 1
+threads = 4
 
 [x264.satellite]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 1_400
-vbv_buffer_size = 100
-threads = 2
+vbv_max_bitrate = 8_000
+vbv_buffer_size = 2_000
+fps_num = 60
+fps_den = 1
+threads = 4
 
 [x264.broadband_low]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 1_200
-vbv_buffer_size = 90
-threads = 2
+vbv_max_bitrate = 6_000
+vbv_buffer_size = 1_500
+fps_num = 30
+fps_den = 1
+threads = 4
 
 [x264.modem]
 preset = "ultrafast"
 tune = "zerolatency"
 profile = "main"
-vbv_max_bitrate = 900
-vbv_buffer_size = 80
-threads = 2
+vbv_max_bitrate = 4_000
+vbv_buffer_size = 1_000
+fps_num = 30
+fps_den = 1
+threads = 4

@@ -2,7 +2,9 @@
   <img src="docs/assets/banner.png" width="100%" alt="Agent Fingerprint Browser">
 </p>
 
-# Agent Fingerprint Browser
+# FP Browser
+
+> 本仓库是 [ashvvvvv/agent-fingerprint-browser](https://github.com/ashvvvvv/agent-fingerprint-browser) 的 fork，重点改进管理台和远程桌面的日常使用，浏览器内核与 MCP 部分跟随上游。差异见[与上游的区别](#与上游的区别)。
 
 [![Chromium](https://img.shields.io/badge/Apostate%20Chromium-155.0.8059-2563eb?style=flat-square)](https://github.com/heretic-tech/apostate)
 [![sing-box](https://img.shields.io/badge/sing--box-v1.14.4-7c3aed?style=flat-square)](https://github.com/SagerNet/sing-box)
@@ -15,7 +17,23 @@
 
 ---
 
+## 与上游的区别
+
+| 改动 | 说明 |
+| :--- | :--- |
+| **远程桌面一键打开** | “远程桌面”直接唤起本机的 Windows App（`rdp://`）并复制密码，也可以下载 `.rdp` 文件；noVNC 独立为“网页桌面”。不经反向代理、直接访问端口时也能用 |
+| **单独改名** | 列表里点铅笔就能改名。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
+| **显示出口 IP** | 运行中的环境显示实际出口 IP 和归属地，点击可重新检测；出口时区与环境时区不一致时给出提示 |
+| **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
+| **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
+
+> 出口归属地由环境通过自己的出口访问 `ip-api.com` 查询，管理台打开期间约每 10 分钟一次；查询失败时改用 `api.ipify.org` 或 `checkip.amazonaws.com`，只取 IP。
+
+---
+
 ## 界面预览
+
+> 截图来自上游，管理台的侧栏和“代理与出口”列与当前版本略有不同。
 
 **Web 多环境管理台**（工作区列表、标签筛选、OS / 语言 / DPR / 窗口尺寸、脱敏代理状态与每环境独立的 Agent 开关）：
 
@@ -42,7 +60,7 @@
 
 ### 3. 远程操作与管理台
 - **Web 管理台（`:9300`）**：创建、编辑、启停工作区，给不同账号打标签（如按业务、平台或地区分组），支持右侧栏多选标签和 `AND / OR` 筛选。
-- **网页桌面 + RDP 双入口**：支持在浏览器里通过 noVNC 直接看和操作远程桌面，也支持用 RDP 客户端（启用 H.264 编码）直连，延迟更低。配合 Caddy `forward_auth` 可以做到登录一次管理台，24 小时内打开远程桌面免重复输密码；退出登录时会立即断开已有的 VNC 连接。
+- **网页桌面 + RDP 双入口**：支持在浏览器里通过 noVNC 直接看和操作远程桌面，也支持用 RDP 客户端直连（RFX 优先，H.264 备用），画面更清晰、延迟更低。配合 Caddy `forward_auth` 可以做到登录一次管理台，24 小时内打开远程桌面免重复输密码；退出登录时会立即断开已有的 VNC 连接。
 - **窗口颜色标识**：桌面上的每个浏览器窗口外围会画一圈对应颜色的鼠标穿透边框和顶部标签，开多个账号时一眼能分清哪个窗口是哪个环境。
 
 ### 4. 可选的 AI 辅助维护（CDP 网关 + MCP）
@@ -95,8 +113,8 @@ flowchart LR
 ### 2. 配置环境变量
 
 ```bash
-git clone https://github.com/ashvvvvv/agent-fingerprint-browser.git
-cd agent-fingerprint-browser
+git clone https://github.com/maihb/fp-browser.git
+cd fp-browser
 cp .env.example server/.env
 ```
 
@@ -118,6 +136,8 @@ openssl rand -hex 32   # 填入 MANAGER_INTERNAL_TOKEN
 | `ENABLE_NOVNC` | 否 | 默认 `true`；只用 RDP 时可设为 `false` 关闭网页桌面 |
 | `VNC_PASSWORD` | 条件必填 | `ENABLE_NOVNC=true` 时必填，强制 `VncAuth`（缺失会中止启动，不会无密运行） |
 | `PUBLIC_GATEWAY_URL` | 否 | 公网网关地址（如 `https://cdp.example.com`），用于管理台展示 |
+| `PUBLIC_RDP_PORT` | 否 | 管理台“远程桌面”按钮连接的宿主机端口，默认跟随 `RDP_PORT`；`0` 表示不显示该入口 |
+| `PUBLIC_NOVNC_PORT` | 否 | 不经反向代理、直接访问 noVNC 端口时填写（如 `6081`）；留空则“网页桌面”打开反向代理的 `/` |
 | `PUBLIC_WS_BASE` | 否 | 公网 WSS 地址（如 `wss://cdp.example.com`），用于重写 CDP WebSocket 地址 |
 | `FP_BROWSER_ENGINE` | 否 | 默认 `apostate-chromium`（Chromium 155）；可选 `adryfish-chromium` 回退旧适配器 |
 | `FP_USE_SANDBOX` | 否 | 默认 `auto`（宿主机允许非特权 userns 时自动启用真实沙箱并去掉 `--no-sandbox` 提示条） |
@@ -274,7 +294,7 @@ browser:
 mcp_servers:
   fp_browser:
     command: "/home/your-user/.fp-browser-venv/bin/python"
-    args: ["/path/to/agent-fingerprint-browser/mcp/fp_browser_mcp.py"]
+    args: ["/path/to/fp-browser/mcp/fp_browser_mcp.py"]
     env:
       FP_AGENT_OWNER: "hermes-main"
 ```
@@ -283,14 +303,14 @@ mcp_servers:
 ```bash
 claude mcp add --transport stdio fp-browser \
   --env FP_BROWSER_CDP_URL="https://cdp.example.com/your-cdp-token" \
-  -- ~/.fp-browser-venv/bin/python /path/to/agent-fingerprint-browser/mcp/fp_browser_mcp.py
+  -- ~/.fp-browser-venv/bin/python /path/to/fp-browser/mcp/fp_browser_mcp.py
 ```
 
 **Codex**（`~/.codex/config.toml`）：
 ```toml
 [mcp_servers.fp_browser]
 command = "/Users/your-user/.fp-browser-venv/bin/python"
-args = ["/path/to/agent-fingerprint-browser/mcp/fp_browser_mcp.py"]
+args = ["/path/to/fp-browser/mcp/fp_browser_mcp.py"]
 
 [mcp_servers.fp_browser.env]
 FP_BROWSER_CDP_URL = "https://cdp.example.com/your-cdp-token"
@@ -303,7 +323,7 @@ FP_AGENT_OWNER = "codex-cli"
   "mcpServers": {
     "fp-browser": {
       "command": "/Users/your-user/.fp-browser-venv/bin/python",
-      "args": ["/path/to/agent-fingerprint-browser/mcp/fp_browser_mcp.py"],
+      "args": ["/path/to/fp-browser/mcp/fp_browser_mcp.py"],
       "env": {
         "FP_BROWSER_CDP_URL": "https://cdp.example.com/your-cdp-token",
         "FP_AGENT_OWNER": "cursor-agent"
@@ -355,6 +375,8 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── fp_manager.py                    # 多环境管理守护进程薄入口与兼容外观层
 │   ├── fp_manager_pkg/                  # 模块化管理后端（配置/代理/环境/内核适配/租约/HTTP/静态前端）
 │   │   ├── browser_engine.py            # 可插拔 Chromium 内核适配器（Apostate 155 / Adryfish 150）
+│   │   ├── exit_probe.py                # 出口 IP 与归属地查询
+│   │   ├── session_resume.py            # 记录运行中的环境，容器重启后自动拉起
 │   │   └── static/                      # 独立抽离的控制台 HTML/CSS/JS 与 /fp-check 页面
 │   ├── fp_decor.py                      # X11 彩色边框与顶部状态条
 │   ├── compose.yaml                     # Docker Compose 编排
@@ -371,6 +393,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   └── SKILL.md                         # 配套 AI 助手使用规范
 ├── tests/
 │   ├── test_security_and_concurrency.py # 鉴权、代理回滚、指纹配置、隔离与并发竞态回归套件
+│   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
 ├── LICENSE
@@ -387,8 +410,18 @@ pytest tests -v
 
 测试覆盖登录鉴权与 CSRF/XSS 防护、内部令牌隔离、代理热切换与回滚、Apostate 155 与 Adryfish 150 双内核适配、语言/字体/DPR/窗口尺寸配置、noVNC SSO 状态机、模块化无环依赖护栏以及多连接并发租约锁等完整回归用例。
 
+用例会占用固定端口（`19201` 起），请串行运行，不要并行拆分。
+
+### 同步上游
+
+```bash
+git remote add upstream https://github.com/ashvvvvv/agent-fingerprint-browser.git
+git fetch upstream
+git merge upstream/main
+```
+
 ---
 
 ## License
 
-本项目自身源码采用 [MIT](LICENSE) 协议开源。Docker 构建阶段默认下载运行的外部预编译浏览器二进制（[heretic-tech/apostate](https://github.com/heretic-tech/apostate)）遵循其上游 GPL-3.0 协议，你也可以通过 `FP_BROWSER_ENGINE` 与 `FP_URL` 构建参数替换为任意自有或第三方 Chromium 兼容内核。
+原项目版权归 [ashvvvvv](https://github.com/ashvvvvv) 所有，本 fork 沿用同一协议。本项目自身源码采用 [MIT](LICENSE) 协议开源。Docker 构建阶段默认下载运行的外部预编译浏览器二进制（[heretic-tech/apostate](https://github.com/heretic-tech/apostate)）遵循其上游 GPL-3.0 协议，你也可以通过 `FP_BROWSER_ENGINE` 与 `FP_URL` 构建参数替换为任意自有或第三方 Chromium 兼容内核。

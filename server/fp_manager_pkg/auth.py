@@ -38,6 +38,7 @@ class AdminAuthMixin:
         self._explicit_internal_token = internal_token
         self.internal_token = cfg.load_or_init_internal_token(internal_token)
         self._vnc_secret = cfg.load_and_unlink_vnc_secret(vnc_secret)
+        self._rdp_secret = cfg.load_and_unlink_rdp_secret()
 
         self.admin_sessions: dict[str, dict] = {}
         self.desktop_tickets: dict[str, dict] = {}
@@ -86,6 +87,9 @@ class AdminAuthMixin:
 
     def get_vnc_secret(self) -> str:
         return self._vnc_secret
+
+    def get_rdp_secret(self) -> str:
+        return self._rdp_secret
 
     def _sweep_auth_state(self, now_mono: float) -> None:
         for sid, sess in list(self.admin_sessions.items()):

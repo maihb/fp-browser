@@ -160,6 +160,15 @@
     text-decoration: none;
     transition: background 0.1s, color 0.1s;
   }
+  .nav-split {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-bottom: 2px;
+  }
+  .nav-split .nav-item { flex: 1; min-width: 0; margin-bottom: 0; }
+  .nav-split-btn { flex-shrink: 0; }
+  .nav-split[hidden], .nav-item[hidden] { display: none; }
   .nav-item:hover {
     background: rgba(24, 24, 27, 0.05);
     color: var(--fg);
@@ -684,7 +693,7 @@
   /* Data Table */
   .data-table {
     width: 100%;
-    min-width: 680px;
+    min-width: 860px;
     border-collapse: collapse;
     table-layout: fixed;
   }
@@ -764,6 +773,54 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
+  .env-rename-btn {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+  .data-table tbody tr:hover .env-rename-btn,
+  .env-rename-btn:focus-visible { opacity: 1; }
+  @media (hover: none) {
+    .env-rename-btn { opacity: 1; }
+  }
+  .rename-form .btn-icon { flex-shrink: 0; }
+  .env-name-btn { min-width: 56px; text-align: left; }
+  .rename-form {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    width: 100%;
+  }
+  .rename-form .field-input {
+    flex: 1;
+    min-width: 90px;
+    max-width: 240px;
+    height: 27px;
+    padding: 0 7px;
+  }
+  .exit-line {
+    display: block;
+    max-width: 100%;
+    margin: 2px 0 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 11.5px;
+    text-align: left;
+    color: var(--fg-muted);
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .exit-line:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .exit-line .exit-ip { color: #047857; font-weight: 500; }
+  .exit-line.exit-err { color: var(--danger); }
+  .exit-warn { color: #b45309; }
   .env-sub {
     margin-top: 2px;
     font-size: 12px;
