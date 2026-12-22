@@ -780,6 +780,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin, ExitInfo
                     "color_hex": cfg.resolve_color_hex(prof.get("color")),
                     "agent_enabled": bool(prof.get("agent_enabled", False)),
                     "user_data_dir": prof["user_data_dir"],
+                    "timezone": (rt.launched_timezone if running and rt else "") or prof["timezone"],
                     "running": running,
                     "pid": rt.proc.pid if running and rt else None,
                     "availability": self._compute_availability_locked(eid, now_mono),

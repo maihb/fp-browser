@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" width="100%" alt="Agent Fingerprint Browser">
+  <img src="docs/assets/banner.png" width="100%" alt="FP Browser">
 </p>
 
 # FP Browser
@@ -22,9 +22,10 @@
 | 改动 | 说明 |
 | :--- | :--- |
 | **远程桌面一键打开** | “远程桌面”直接唤起本机的 Windows App（`rdp://`）并复制密码，也可以下载 `.rdp` 文件；noVNC 独立为“网页桌面”。不经反向代理、直接访问端口时也能用 |
-| **单独改名** | 列表里点铅笔就能改名。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
+| **单独改名** | 列表里点铅笔就能改名，这也是唯一的改名入口，编辑配置时不会带上名称。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
 | **显示出口 IP** | 运行中的环境显示实际出口 IP 和归属地，点击可重新检测；出口时区与环境时区不一致时给出提示 |
 | **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
+| **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
 > 出口归属地由环境通过自己的出口访问 `ip-api.com` 查询，管理台打开期间约每 10 分钟一次；查询失败时改用 `api.ipify.org` 或 `checkip.amazonaws.com`，只取 IP。
@@ -32,8 +33,6 @@
 ---
 
 ## 界面预览
-
-> 截图来自上游，管理台的侧栏和“代理与出口”列与当前版本略有不同。
 
 **Web 多环境管理台**（工作区列表、标签筛选、OS / 语言 / DPR / 窗口尺寸、脱敏代理状态与每环境独立的 Agent 开关）：
 
@@ -396,6 +395,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
+├── AGENTS.md                            # AI 编码助手的项目规则（提交身份、隐私、测试方式）
 ├── LICENSE
 └── README.md
 ```

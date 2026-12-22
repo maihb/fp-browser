@@ -52,7 +52,7 @@ SCREEN_W=$(echo "$SCREEN_SIZE" | cut -d',' -f1)
 SCREEN_H=$(echo "$SCREEN_SIZE" | cut -d',' -f2)
 
 # Clean all stale locks, sockets & PID files across container restarts
-rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /tmp/.vncpasswd /run/fp-vnc.secret /run/fp-rdp.secret /run/dbus/pid /run/dbus/system_bus_socket
+rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /tmp/.vncpasswd /run/fp-vnc.secret /run/fp-rdp.secret /run/fp-clock.txt /run/dbus/pid /run/dbus/system_bus_socket
 rm -f /run/xrdp*.pid /var/run/xrdp*.pid /run/xrdp/*.pid /var/run/xrdp/*.pid
 rm -rf /run/xrdp/sockdir
 rm -f /profile/SingletonLock /profile/SingletonCookie /profile/SingletonSocket /tmp/fp-panel-profile/Singleton*

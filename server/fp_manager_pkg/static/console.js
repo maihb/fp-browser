@@ -454,6 +454,14 @@ function rdpSettings() {
   ];
 }
 
+function rdpUri() {
+  // 值里的冒号必须转义：rdp:// 后面是“主机:端口”的位置，裸冒号会被当成非法端口，整个链接被系统和浏览器拒绝。
+  return 'rdp://' + rdpSettings()
+    .filter(it => it[2] !== '')
+    .map(it => encodeURIComponent(it[0]) + '=' + encodeURIComponent(it[1] + ':' + it[2]))
+    .join('&');
+}
+
 async function copyRdpPassword() {
   try {
     const cred = await api('api/auth/rdp-credential', { method: 'POST', body: '{}' });
@@ -471,10 +479,7 @@ async function openRdp() {
   }
   const copied = await copyRdpPassword();
   toast(copied ? '正在打开远程桌面，密码已复制' : '正在打开远程桌面，密码未能复制');
-  window.location.href = 'rdp://' + rdpSettings()
-    .filter(it => it[2] !== '')
-    .map(it => encodeURIComponent(it[0]) + '=' + it[1] + ':' + encodeURIComponent(it[2]).replace(/%3A/g, ':'))
-    .join('&');
+  window.location.href = rdpUri();
 }
 
 async function downloadRdpFile() {
@@ -770,7 +775,7 @@ function render() {
                       '<button type="submit" class="btn-icon" title="保存名称 (Enter)" aria-label="保存名称"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#047857" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5,8.5 6.6,11.5 12.5,4.8"/></svg></button>' +
                       '<button type="button" class="btn-icon" onclick="cancelRename()" title="取消 (Esc)" aria-label="取消">×</button>' +
                     '</form>'
-                  : '<button type="button" class="env-name-btn" onclick="openEditor(\'' + esc(p.id) + '\')">' + esc(p.name) + '</button>' +
+                  : '<button type="button" class="env-name-btn" title="' + esc(p.name) + '" onclick="openEditor(\'' + esc(p.id) + '\')">' + esc(p.name) + '</button>' +
                     '<button type="button" class="btn-icon env-rename-btn" onclick="startRename(\'' + esc(p.id) + '\')" title="改名（只改名称，不影响其他配置）" aria-label="改名">' +
                       '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z"/></svg>' +
                     '</button>' +
@@ -950,7 +955,6 @@ function openRowMenu(ev, id) {
 
   const items = [];
   items.push('<button class="ctx-item" onclick="closeRowMenu();openEditor(\'' + esc(id) + '\')"><span>编辑配置</span></button>');
-  items.push('<button class="ctx-item" onclick="startRename(\'' + esc(id) + '\')"><span>改名</span></button>');
   items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'open-check\')"><span>打开指纹自检页</span></button>');
   if (p.handoff && p.handoff.state === 'pending') {
     items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'resume\')"><span>完成人工接管</span></button>');
@@ -1380,6 +1384,8 @@ function openEditor(id) {
   const fId = document.getElementById('fId');
   const tagInp = document.getElementById('fTagInput');
   if (tagInp) tagInp.value = '';
+  // 已有环境只在列表里改名，这里不显示也不提交名称。
+  document.getElementById('rowName').hidden = Boolean(id);
   if (!id) {
     document.getElementById('drawerTitle').textContent = '新建环境';
     const idx = state.profiles.length + 1;
@@ -1405,7 +1411,7 @@ function openEditor(id) {
   } else {
     const p = state.profiles.find(x => x.id === id);
     if (!p) return;
-    document.getElementById('drawerTitle').textContent = '编辑环境 · ' + p.id;
+    document.getElementById('drawerTitle').textContent = '编辑环境 · ' + (p.name || p.id);
     document.getElementById('fName').value = p.name || '';
     fId.value = p.id;
     fId.disabled = true;
@@ -1431,7 +1437,7 @@ function openEditor(id) {
   renderEditorTags();
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('drawer').classList.add('open');
-  setTimeout(() => document.getElementById('fName').focus(), 60);
+  if (!id) setTimeout(() => document.getElementById('fName').focus(), 60);
 }
 
 function closeEditor() {
@@ -1477,7 +1483,6 @@ async function submitEditor(ev) {
   ev.preventDefault();
   commitPendingTagInput();
   const payload = {
-    name: document.getElementById('fName').value.trim(),
     color: pickedColor,
     platform: document.getElementById('fPlatform').value,
     seed: Number(document.getElementById('fSeed').value),
@@ -1499,6 +1504,7 @@ async function submitEditor(ev) {
   btn.disabled = true;
   try {
     if (!editingId) {
+      payload.name = document.getElementById('fName').value.trim();
       const cid = document.getElementById('fId').value.trim();
       if (cid) payload.id = cid;
       await api('api/profiles', { method: 'POST', body: JSON.stringify(payload) });

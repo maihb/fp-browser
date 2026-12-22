@@ -120,7 +120,20 @@
       fr.onerror = () => resolve('');
       fr.readAsDataURL(b);
     }, 'image/png'));
-    canvasBlobConsistent = blobUrl ? (blobUrl === dataUrl ? '一致 (toDataURL === toBlob)' : '不一致') : 'N/A';
+    // 比较解码后的像素：两个接口的 PNG 压缩参数不同，普通 Chrome 里字节也不相同，不代表图像被改动。
+    const readPixels = async src => {
+      const bmp = await createImageBitmap(await (await fetch(src)).blob());
+      const cv = document.createElement('canvas');
+      cv.width = bmp.width;
+      cv.height = bmp.height;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0);
+      return g.getImageData(0, 0, cv.width, cv.height).data;
+    };
+    if (blobUrl) {
+      const [pa, pb] = [await readPixels(dataUrl), await readPixels(blobUrl)];
+      canvasBlobConsistent = pa.length === pb.length && pa.every((v, i) => v === pb[i]) ? '一致 (toDataURL === toBlob)' : '不一致';
+    }
   } catch (_) {}
 
   let webgpuInfo = '不可用 (null)';

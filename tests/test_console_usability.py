@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -338,3 +340,79 @@ async def test_previous_tabs_are_restored_only_when_a_session_exists() -> None:
         await env.mgr.restart_profile("env-02")
         again = env.chromes[19202].cmd_args
         assert again[-1] == "--restore-last-session" and "about:blank" not in again
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("hostname", ["127.0.0.1", "192.0.2.5", "fp.example.com", "::1"])
+def test_rdp_link_is_a_valid_url(hostname: str) -> None:
+    """An unescaped colon makes everything after rdp:// an invalid port, and the browser silently drops the link."""
+    js = (SERVER_DIR / "fp_manager_pkg/static/console.js").read_text(encoding="utf-8")
+    code = js[js.index("function desktopHost()"):js.index("function renderDesktopNav()")]
+    code += js[js.index("function rdpSettings()"):js.index("async function copyRdpPassword()")]
+    script = (
+        f"const window = {{ location: {{ hostname: {json.dumps(hostname)} }} }};"
+        "const state = { desktop_access: { rdp_port: 53389, rdp_user: 'admin' }, desktop_screen: { width: 1920, height: 1080 } };"
+        f"{code}; const u = rdpUri(); new URL(u); console.log(u);"
+    )
+    res = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+    uri = res.stdout.strip()
+    assert ":" not in uri[len("rdp://"):]
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    from urllib.parse import unquote
+
+    assert unquote(uri).startswith(f"rdp://full address=s:{host}:53389&username=s:admin&")
+
+
+def test_taskbar_clock_follows_the_focused_workspace(tmp_path: Path) -> None:
+    import ctypes
+    from datetime import datetime, timezone
+    import importlib.util
+
+    with mock.patch.object(ctypes, "CDLL", return_value=mock.MagicMock()):
+        spec = importlib.util.spec_from_file_location("fp_decor_clock", str(SERVER_DIR / "fp_decor.py"))
+        decor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(decor)
+
+    now = datetime(2026, 12, 22, 2, 56, tzinfo=timezone.utc)
+    assert decor.format_clock({"id": "uy", "timezone": "America/Los_Angeles"}, now) == "uy · 洛杉矶 12-21 18:56"
+    assert decor.format_clock({"id": "uk", "timezone": "Europe/London"}, now) == "uk · 伦敦 12-22 02:56"
+    assert decor.format_clock({"id": "x", "timezone": "America/Port_of_Spain"}, now) == "x · Port of Spain 12-21 22:56"
+    for unknown in (None, {"id": "x", "timezone": "Bad/Zone"}, {"id": "x"}):
+        assert decor.format_clock(unknown, now) == "UTC 12-22 02:56"
+
+    out = tmp_path / "clock.txt"
+    writer = decor.ClockWriter(out, max_bytes=60)
+    la, uk = {"id": "uy", "timezone": "America/Los_Angeles"}, {"id": "uk", "timezone": "Europe/London"}
+    for prof in (la, la, uk):
+        writer.update(prof)
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert [ln.split(" ")[0] for ln in lines] in (["uy", "uk"], ["uy", "uy", "uk"]), "unchanged text must not be appended"
+    for prof in (la, uk, la, uk):
+        writer.update(prof)
+    assert out.stat().st_size <= 60 + 40, "file must be truncated instead of growing forever"
+    assert out.read_text(encoding="utf-8").splitlines()[-1].startswith("uk · ")
+
+    rc = (SERVER_DIR / "desktop_assets/tint2rc").read_text(encoding="utf-8")
+    assert "panel_items = ETSE" in rc and rc.count("execp = new") == 2 and "/run/fp-clock.txt" in rc
+
+
+@_async_test
+async def test_decor_state_reports_the_timezone_the_browser_was_launched_with() -> None:
+    async with ClusterTestEnv() as env:
+        await env.mgr.update_profile("env-01", {"timezone": "Europe/London"})
+        await env.mgr.start_profile("env-01")
+        await env.mgr.update_profile("env-01", {"timezone": "Asia/Tokyo"})
+        state = {p["id"]: p for p in (await env.mgr.serialize_decor_state())["profiles"]}
+        assert state["env-01"]["timezone"] == "Europe/London", "pages keep the old timezone until the browser restarts"
+        await env.mgr.stop_profile("env-01")
+        state = {p["id"]: p for p in (await env.mgr.serialize_decor_state())["profiles"]}
+        assert state["env-01"]["timezone"] == "Asia/Tokyo"
+
+
+def test_list_pencil_is_the_only_rename_entry() -> None:
+    js = (SERVER_DIR / "fp_manager_pkg/static/console.js").read_text(encoding="utf-8")
+    assert js.count("startRename(") == 2, "one definition and one caller: the pencil in the list"
+    submit = js[js.index("async function submitEditor(ev)"):]
+    assert submit.count("payload.name =") == 1
+    assert submit.index("if (!editingId) {") < submit.index("payload.name =") < submit.index("method: 'POST'")

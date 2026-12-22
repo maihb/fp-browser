@@ -26,7 +26,7 @@ border_sides = TBLR
 background_color = #ffffff 100
 border_color = #d4d4d8 100
 
-panel_items = ETSC
+panel_items = ETSE
 panel_size = 100% 40
 panel_margin = 0 0
 panel_padding = 8 4 8
@@ -59,6 +59,16 @@ task_active_background_id = 4
 task_font = Noto Sans CJK SC 10
 task_font_color = #475569 100
 task_active_font_color = #0f172a 100
-time1_format = %H:%M
-time1_font = Liberation Sans Bold 10
-clock_font_color = #1e293b 100
+
+# Clock of the workspace that owns the focused window (written by fp_decor.py)
+execp = new
+execp_command = tail -n 1 -F /run/fp-clock.txt 2>/dev/null
+execp_interval = 0
+execp_continuous = 1
+execp_has_icon = 0
+execp_cache_icon = 0
+execp_tooltip = 当前窗口所属环境的当地时间
+execp_padding = 8 4
+execp_background_id = 0
+execp_font = Noto Sans CJK SC Bold 10
+execp_font_color = #1e293b 100

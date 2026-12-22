@@ -785,6 +785,8 @@
   @media (hover: none) {
     .env-rename-btn { opacity: 1; }
   }
+  .f-row[hidden] { display: none; }
+  .f-row[hidden] + .f-row { margin-bottom: 12px; }
   .rename-form .btn-icon { flex-shrink: 0; }
   .env-name-btn { min-width: 56px; text-align: left; }
   .rename-form {

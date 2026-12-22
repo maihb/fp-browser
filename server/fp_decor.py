@@ -2,6 +2,7 @@
 """Lightweight X11 window decorator, EWMH layer locker & focus guard for fingerprint-browser."""
 
 import ctypes
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -12,10 +13,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zoneinfo
 
 DISPLAY_NAME = os.environ.get("DISPLAY", ":99").encode("ascii")
 MANAGER_API = os.environ.get("FP_MANAGER_API", "http://127.0.0.1:9300/api/internal/decor-state")
 INTERNAL_TOKEN_FILE = Path(os.environ.get("FP_INTERNAL_TOKEN_FILE", "/run/fp-internal.token"))
+CLOCK_FILE = Path(os.environ.get("FP_CLOCK_FILE", "/run/fp-clock.txt"))
 POLL_INTERVAL = 0.4
 FETCH_FAILURE_GRACE_SEC = 5.0
 BORDER_PX = 3
@@ -401,6 +404,50 @@ def apply_manager_snapshot(
 
 HANDOFF_BORDER_HEX = "#DC2626"
 
+TZ_CITY_LABELS = {
+    "America/New_York": "纽约", "America/Chicago": "芝加哥", "America/Denver": "丹佛",
+    "America/Los_Angeles": "洛杉矶", "America/Sao_Paulo": "圣保罗", "Europe/London": "伦敦",
+    "Europe/Madrid": "马德里", "Europe/Paris": "巴黎", "Europe/Berlin": "柏林",
+    "Europe/Amsterdam": "阿姆斯特丹", "Asia/Shanghai": "上海", "Asia/Hong_Kong": "香港",
+    "Asia/Taipei": "台北", "Asia/Singapore": "新加坡", "Asia/Tokyo": "东京",
+    "Asia/Seoul": "首尔", "Australia/Sydney": "悉尼",
+}
+
+
+def format_clock(prof: dict | None, now_utc: datetime) -> str:
+    """Taskbar clock text: local time of the workspace that owns the focused window, or labelled UTC."""
+    if prof is not None:
+        tz_name = str(prof.get("timezone") or "").strip()
+        try:
+            local = now_utc.astimezone(zoneinfo.ZoneInfo(tz_name))
+        except Exception:
+            pass
+        else:
+            city = TZ_CITY_LABELS.get(tz_name) or tz_name.rsplit("/", 1)[-1].replace("_", " ")
+            return f"{prof.get('id')} · {city} {local:%m-%d %H:%M}"
+    return f"UTC {now_utc:%m-%d %H:%M}"
+
+
+class ClockWriter:
+    """Appends to CLOCK_FILE only when the text changes; tint2 follows the file with `tail -F`."""
+
+    def __init__(self, path: Path = CLOCK_FILE, max_bytes: int = 65536):
+        self.path = path
+        self.max_bytes = max_bytes
+        self.last_text = ""
+
+    def update(self, prof: dict | None) -> None:
+        text = format_clock(prof, datetime.now(timezone.utc))
+        if text == self.last_text:
+            return
+        try:
+            full = self.path.exists() and self.path.stat().st_size > self.max_bytes
+            with open(self.path, "w" if full else "a", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+            self.last_text = text
+        except OSError as exc:
+            print(f"[fp-decor] 写入任务栏时钟失败: {exc}", file=sys.stderr, flush=True)
+
 
 def format_badge_parts(prof: dict) -> tuple[str, str, str]:
     color_hex = prof.get("color_hex") or "#2563EB"
@@ -633,6 +680,8 @@ def main() -> int:
     last_allowed_wid = 0
     last_allowed_is_panel = False
     refocus_ts: list[float] = []
+    clock = ClockWriter()
+    clock_eid = ""
 
     def refresh_manager_snapshot() -> bool:
         nonlocal profiles, api_head_eid, last_fetch_mono, last_ok_fetch_mono
@@ -649,6 +698,18 @@ def main() -> int:
             now_m,
         )
         return ok
+
+    def update_clock() -> None:
+        # 焦点落在管理台或空白桌面时沿用上一个环境，避免来回跳；那个环境停了才退回 UTC。
+        nonlocal clock_eid
+        active_profs = [p for p in profiles if p.get("running")]
+        act_list = get_prop_ulongs(dpy, root, atom_active_window, XA_WINDOW)
+        if act_list and act_list[0]:
+            wm_class = get_prop_bytes(dpy, act_list[0], XA_WM_CLASS, ANY_PROPERTY_TYPE)
+            matched = match_wid_to_profile(dpy, act_list[0], wm_class, active_profs, atom_wm_pid)
+            if matched is not None:
+                clock_eid = str(matched.get("id") or "")
+        clock.update(next((p for p in active_profs if p.get("id") == clock_eid), None))
 
     def current_effective_head_eid() -> str | None:
         raw = get_prop_bytes(dpy, root, atom_fp_handoff_head, ANY_PROPERTY_TYPE)
@@ -876,6 +937,8 @@ def main() -> int:
                     libx11.XFlush(dpy)
 
                 guard_handoff_focus(force_refresh_if_needed=False)
+
+            update_clock()
 
             if libx11.XPending(dpy) > 0:
                 continue
