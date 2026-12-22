@@ -1144,6 +1144,7 @@
     transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .drawer.open { transform: translateX(0); }
+  .drawer:not(.open) { box-shadow: none; }
   .drawer-head {
     height: 52px;
     padding: 0 22px;
@@ -1628,6 +1629,21 @@
     background: var(--bg-hover);
     color: var(--fg);
   }
+
+  /* Downloads Drawer */
+  .files-hint { margin: 0 0 8px; }
+  .files-hint:empty { display: none; }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-row);
+  }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { color: var(--fg); overflow-wrap: anywhere; }
+  .file-meta { color: var(--fg-muted); font-size: 12px; }
+  .file-row .btn { flex-shrink: 0; text-decoration: none; }
 
   @media (max-width: 860px) {
     .sidebar { width: 168px; flex-basis: 168px; }

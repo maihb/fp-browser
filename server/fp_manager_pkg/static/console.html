@@ -419,6 +419,19 @@ __FP_CONSOLE_CSS__
   </div>
 </aside>
 
+<!-- Downloads Drawer -->
+<div id="filesBackdrop" class="drawer-backdrop" onclick="closeDownloads()"></div>
+<aside id="filesDrawer" class="drawer" aria-hidden="true" aria-labelledby="filesTitle">
+  <div class="drawer-head">
+    <h2 class="drawer-title" id="filesTitle">下载文件</h2>
+    <button class="btn-icon" onclick="closeDownloads()" title="关闭 (Esc)">×</button>
+  </div>
+  <div class="drawer-body">
+    <div id="filesHint" class="f-hint files-hint"></div>
+    <div id="filesList"></div>
+  </div>
+</aside>
+
 <div id="toast" class="toast"></div>
 
 <script>

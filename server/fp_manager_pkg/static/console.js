@@ -158,6 +158,7 @@ function enterLoginView(errMsg = '') {
   }
   closeRowMenu();
   closeEditor();
+  closeDownloads();
   document.getElementById('tbody').innerHTML = '';
   document.getElementById('appShell').style.display = 'none';
   document.getElementById('loginGate').style.display = 'flex';
@@ -935,7 +936,7 @@ async function removeEnv(id) {
   closeRowMenu();
   const p = state.profiles.find(x => x.id === id);
   if (!p) return;
-  if (!confirm('确认永久删除环境“' + p.name + ' (' + id + ')”及其独立缓存与 Cookie 目录？')) return;
+  if (!confirm('确认永久删除环境“' + p.name + ' (' + id + ')”及其独立缓存、Cookie 和已下载的文件？')) return;
   try {
     await api('api/profiles/' + encodeURIComponent(id), { method: 'DELETE' });
     toast('已删除 ' + id);
@@ -956,6 +957,7 @@ function openRowMenu(ev, id) {
   const items = [];
   items.push('<button class="ctx-item" onclick="closeRowMenu();openEditor(\'' + esc(id) + '\')"><span>编辑配置</span></button>');
   items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'open-check\')"><span>打开指纹自检页</span></button>');
+  items.push('<button class="ctx-item" onclick="openDownloads(\'' + esc(id) + '\')"><span>下载文件</span></button>');
   if (p.handoff && p.handoff.state === 'pending') {
     items.push('<button class="ctx-item" onclick="doAct(\'' + esc(id) + '\', \'resume\')"><span>完成人工接管</span></button>');
   }
@@ -1549,6 +1551,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') {
     closeRowMenu();
     closeEditor();
+    closeDownloads();
     if (inField) ev.target.blur();
   } else if (ev.key === '/' && !inField && curView !== 'api') {
     ev.preventDefault();

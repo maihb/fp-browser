@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import os
 import secrets
 import signal
 import time
+from typing import BinaryIO
 import urllib.parse
 
 from . import config as cfg
@@ -171,6 +173,33 @@ class AsyncHTTPServer:
         hdr = ("\r\n".join(hdr_lines) + "\r\n\r\n").encode("latin-1")
         writer.write(hdr + body)
         await writer.drain()
+
+    async def _send_file(self, writer: asyncio.StreamWriter, fh: BinaryIO, size: int, name: str) -> None:
+        hdr_lines = [
+            "HTTP/1.1 200 OK",
+            "Content-Type: application/octet-stream",
+            f"Content-Length: {size}",
+            f"Content-Disposition: attachment; filename*=UTF-8''{urllib.parse.quote(name, safe='')}",
+            "Cache-Control: no-store",
+            "X-Content-Type-Options: nosniff",
+            "Connection: close",
+        ]
+        try:
+            writer.write(("\r\n".join(hdr_lines) + "\r\n\r\n").encode("latin-1"))
+            left = size
+            while left > 0:
+                chunk = await asyncio.to_thread(fh.read, min(262144, left))
+                if not chunk:
+                    raise OSError("文件在发送过程中变短")
+                writer.write(chunk)
+                await writer.drain()
+                left -= len(chunk)
+        except Exception as exc:
+            # 响应头已经发出，不能再补一段错误 JSON；直接断开，浏览器才会把这次下载标成失败。
+            cfg.log(f"发送下载文件中断: {exc}")
+            writer.transport.abort()
+        finally:
+            fh.close()
 
     async def _send_redirect(
         self,
@@ -586,6 +615,14 @@ class AsyncHTTPServer:
             elif len(rest) == 1 and method == "DELETE":
                 await self.mgr.delete_profile(rest[0])
                 await self._send_json(writer, 200, {"ok": True})
+            elif rest[1:] == ["downloads"] and method == "GET":
+                await self._send_json(writer, 200, {"ok": True, "files": await self.mgr.list_downloads(rest[0])})
+            elif len(rest) == 3 and rest[1] == "downloads" and method == "GET":
+                fh, size = await self.mgr.open_download(rest[0], rest[2])
+                await self._send_file(writer, fh, size, rest[2])
+            elif len(rest) == 3 and rest[1] == "downloads" and method == "DELETE":
+                await self.mgr.delete_download(rest[0], rest[2])
+                await self._send_json(writer, 200, {"ok": True})
             elif len(rest) == 2 and method == "POST":
                 eid, action = rest
                 if action == "start":
@@ -769,6 +806,8 @@ async def main() -> int:
     await stop_event.wait()
     decor_task.cancel()
     server.close()
-    await server.wait_closed()
+    # 新版 Python 会等所有连接结束；正在传的大文件不能拖住关停，否则来不及正常关闭浏览器。
+    with contextlib.suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(server.wait_closed(), timeout=2.0)
     await mgr.shutdown_all()
     return 0

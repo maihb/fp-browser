@@ -25,6 +25,7 @@
 | **单独改名** | 列表里点铅笔就能改名，这也是唯一的改名入口，编辑配置时不会带上名称。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
 | **显示出口 IP** | 运行中的环境显示实际出口 IP 和归属地，点击可重新检测；出口时区与环境时区不一致时给出提示 |
 | **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
+| **下载文件取回本机** | 环境的“更多操作”菜单里有“下载文件”，可以把浏览器下载的文件存到本机或删除，环境没在运行也能用。每个环境用自己的下载目录（用户数据目录下的 `Downloads/`），重建容器不会丢；上游是所有环境共用容器内的一个目录，重建就没了 |
 | **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
@@ -230,6 +231,31 @@ cdp.example.com {
 
 </details>
 
+### 5. 备份
+
+需要备份的只有 `.env` 和 `profile/` 目录：各环境的登录状态、标签页、指纹配置和自定义字体都在 `profile/` 里。
+
+Chromium 把账号数据和缓存放在同一个目录，体积大多是可以重新生成的缓存，建议排除。以 restic 为例，路径换成自己的：
+
+```bash
+cat > exclude.txt <<'EOT'
+/opt/fp-browser/profile/**/Downloads
+/opt/fp-browser/profile/**/Cache
+/opt/fp-browser/profile/**/Code Cache
+/opt/fp-browser/profile/**/Service Worker
+/opt/fp-browser/profile/**/Shared Dictionary
+/opt/fp-browser/profile/**/GPU*Cache
+/opt/fp-browser/profile/**/Dawn*Cache
+/opt/fp-browser/profile/**/BrowserMetrics*
+/opt/fp-browser/profile/**/Singleton*
+EOT
+restic backup --exclude-file exclude.txt /opt/fp-browser/.env /opt/fp-browser/profile
+```
+
+- `Downloads` 是浏览器下载的文件，要保留就删掉第一行。
+- 备份里有各账号的登录状态，存放的地方必须加密。
+- 恢复时先停容器，再还原 `profile/`，最后启动；文件属主会在启动时自动修正。
+
 ---
 
 ## 代理协议支持与切换说明
@@ -374,6 +400,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── fp_manager.py                    # 多环境管理守护进程薄入口与兼容外观层
 │   ├── fp_manager_pkg/                  # 模块化管理后端（配置/代理/环境/内核适配/租约/HTTP/静态前端）
 │   │   ├── browser_engine.py            # 可插拔 Chromium 内核适配器（Apostate 155 / Adryfish 150）
+│   │   ├── downloads.py                 # 每个环境的下载目录，管理台列出 / 取回 / 删除
 │   │   ├── exit_probe.py                # 出口 IP 与归属地查询
 │   │   ├── session_resume.py            # 记录运行中的环境，容器重启后自动拉起
 │   │   └── static/                      # 独立抽离的控制台 HTML/CSS/JS 与 /fp-check 页面
@@ -393,6 +420,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 ├── tests/
 │   ├── test_security_and_concurrency.py # 鉴权、代理回滚、指纹配置、隔离与并发竞态回归套件
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
+│   ├── test_downloads.py                # 下载目录、取回与删除、路径安全测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
 ├── AGENTS.md                            # AI 编码助手的项目规则（提交身份、隐私、测试方式）

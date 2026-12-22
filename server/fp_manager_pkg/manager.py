@@ -21,6 +21,7 @@ from . import x11_bridge
 from .agent_lease import AgentLeaseMixin
 from .auth import AdminAuthMixin
 from .browser_engine import BrowserEngineAdapter, CdpBridgeForwarder, get_browser_engine
+from .downloads import DownloadsMixin
 from .exit_probe import ExitInfoMixin
 from .handoff import HandoffMixin
 from .session_resume import SessionResumeMixin
@@ -69,7 +70,7 @@ class ProfileRuntime:
         self.exit_task: asyncio.Task | None = None
 
 
-class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin, ExitInfoMixin, SessionResumeMixin):
+class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin, ExitInfoMixin, SessionResumeMixin, DownloadsMixin):
     """
     Global lock ordering invariant (deadlock-free):
         config_lock(env_id) -> profile_lock(env_id) -> state_lock

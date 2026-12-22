@@ -15,7 +15,8 @@ def load_static_text(filename: str) -> str:
 def build_web_ui_html() -> str:
     template = load_static_text("console.html")
     console_css = load_static_text("console.css")
-    console_js = load_static_text("console.js")
+    # downloads.js 放前面：console.js 末尾会立即启动，那时它的变量必须已经初始化。
+    console_js = load_static_text("downloads.js") + "\n" + load_static_text("console.js")
     return (
         template
         .replace("__FP_CONSOLE_CSS__", console_css, 1)
