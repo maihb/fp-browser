@@ -25,7 +25,8 @@
 | **单独改名** | 列表里点铅笔就能改名，这也是唯一的改名入口，编辑配置时不会带上名称。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
 | **显示出口 IP** | 运行中的环境显示实际出口 IP 和归属地，点击可重新检测；出口时区与环境时区不一致时给出提示 |
 | **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
-| **下载文件取回本机** | 环境的“更多操作”菜单里有“下载文件”，可以把浏览器下载的文件存到本机或删除，环境没在运行也能用。每个环境用自己的下载目录（用户数据目录下的 `Downloads/`），重建容器不会丢；上游是所有环境共用容器内的一个目录，重建就没了 |
+| **下载文件取回本机** | 环境的“更多操作”菜单里有“下载文件”，可以把浏览器下载的文件存到本机或删除，环境没在运行也能用。每个环境用自己的下载目录（`downloads/<env_id>/`），重建容器不会丢；上游是所有环境共用容器内的一个目录，重建就没了 |
+| **账号数据与缓存分开存放** | 缓存放 `cache/`、下载的文件放 `downloads/`，`profile/` 只剩登录状态和配置，备份这一个目录就够，见[数据目录与备份](#5-数据目录与备份)；上游的缓存和账号数据混在 `profile/` 里 |
 | **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
@@ -59,7 +60,7 @@
 - 切换代理前会先用 `sing-box check` 和临时端口预检，热切换失败会自动回滚到原来的节点，不会把正在用的账号静默切回直连。
 
 ### 3. 远程操作与管理台
-- **Web 管理台（`:9300`）**：创建、编辑、启停工作区，给不同账号打标签（如按业务、平台或地区分组），支持右侧栏多选标签和 `AND / OR` 筛选。
+- **Web 管理台（`:9300`）**：创建、编辑、启停工作区，给不同账号打标签（如按业务、平台或地区分组），支持右侧栏多选标签和 `AND / OR` 筛选；浏览器下载的文件可以直接在这里存到本机。
 - **网页桌面 + RDP 双入口**：支持在浏览器里通过 noVNC 直接看和操作远程桌面，也支持用 RDP 客户端直连（RFX 优先，H.264 备用），画面更清晰、延迟更低。配合 Caddy `forward_auth` 可以做到登录一次管理台，24 小时内打开远程桌面免重复输密码；退出登录时会立即断开已有的 VNC 连接。
 - **窗口颜色标识**：桌面上的每个浏览器窗口外围会画一圈对应颜色的鼠标穿透边框和顶部标签，开多个账号时一眼能分清哪个窗口是哪个环境。
 
@@ -231,30 +232,20 @@ cdp.example.com {
 
 </details>
 
-### 5. 备份
+### 5. 数据目录与备份
 
-需要备份的只有 `.env` 和 `profile/` 目录：各环境的登录状态、标签页、指纹配置和自定义字体都在 `profile/` 里。
+`compose.yaml` 挂载三个目录，都在 `server/` 下。**只需要备份 `server/profile/` 和 `server/.env`**，不用写排除规则：
 
-Chromium 把账号数据和缓存放在同一个目录，体积大多是可以重新生成的缓存，建议排除。以 restic 为例，路径换成自己的：
+| 宿主机目录 | 容器内 | 内容 | 要备份吗 |
+| :--- | :--- | :--- | :--- |
+| `./profile` | `/profile` | 各环境的登录状态、标签页、指纹与代理配置、自定义字体 | **要**，丢了每个账号都得重新登录 |
+| `./downloads` | `/downloads` | 浏览器下载的文件，按环境分目录 | 自己决定 |
+| `./cache` | `/cache` | 网页缓存、脚本缓存、着色器缓存等 | 不用，停掉容器后可以直接删 |
 
-```bash
-cat > exclude.txt <<'EOT'
-/opt/fp-browser/profile/**/Downloads
-/opt/fp-browser/profile/**/Cache
-/opt/fp-browser/profile/**/Code Cache
-/opt/fp-browser/profile/**/Service Worker
-/opt/fp-browser/profile/**/Shared Dictionary
-/opt/fp-browser/profile/**/GPU*Cache
-/opt/fp-browser/profile/**/Dawn*Cache
-/opt/fp-browser/profile/**/BrowserMetrics*
-/opt/fp-browser/profile/**/Singleton*
-EOT
-restic backup --exclude-file exclude.txt /opt/fp-browser/.env /opt/fp-browser/profile
-```
-
-- `Downloads` 是浏览器下载的文件，要保留就删掉第一行。
-- 备份里有各账号的登录状态，存放的地方必须加密。
-- 恢复时先停容器，再还原 `profile/`，最后启动；文件属主会在启动时自动修正。
+- Chromium 不支持单独指定大部分缓存的位置，所以 `profile/` 里的缓存目录是指向 `/cache` 的符号链接，备份工具保存链接本身即可，不要跟随。
+- 从旧版本或上游升级：以前下载的文件在容器内的 `/home/fpbrowser/Downloads`，**重建就没了**，要留的先用 `docker cp fp-browser:/home/fpbrowser/Downloads .` 取出来。改过 `compose.yaml` 的，加上后两个挂载再重建。第一次启动会自动把缓存搬出 `profile/`，缓存多时要多等几秒。
+- 恢复：停掉容器，还原 `profile/`，再启动。`cache/` 不用恢复，文件属主会自动修正。
+- `profile/` 里有登录状态和代理密码，备份存放的地方必须加密。
 
 ---
 
@@ -403,6 +394,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   │   ├── downloads.py                 # 每个环境的下载目录，管理台列出 / 取回 / 删除
 │   │   ├── exit_probe.py                # 出口 IP 与归属地查询
 │   │   ├── session_resume.py            # 记录运行中的环境，容器重启后自动拉起
+│   │   ├── storage_layout.py            # 把缓存和下载移出账号目录，让 profile/ 只剩要备份的数据
 │   │   └── static/                      # 独立抽离的控制台 HTML/CSS/JS 与 /fp-check 页面
 │   ├── fp_decor.py                      # X11 彩色边框与顶部状态条
 │   ├── compose.yaml                     # Docker Compose 编排
@@ -421,6 +413,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── test_security_and_concurrency.py # 鉴权、代理回滚、指纹配置、隔离与并发竞态回归套件
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   ├── test_downloads.py                # 下载目录、取回与删除、路径安全测试
+│   ├── test_storage_layout.py           # 缓存迁移、只恢复 profile/、挂载与清理测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
 ├── AGENTS.md                            # AI 编码助手的项目规则（提交身份、隐私、测试方式）
@@ -436,7 +429,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 pytest tests -v
 ```
 
-测试覆盖登录鉴权与 CSRF/XSS 防护、内部令牌隔离、代理热切换与回滚、Apostate 155 与 Adryfish 150 双内核适配、语言/字体/DPR/窗口尺寸配置、noVNC SSO 状态机、模块化无环依赖护栏以及多连接并发租约锁等完整回归用例。
+测试覆盖登录鉴权与 CSRF/XSS 防护、内部令牌隔离、代理热切换与回滚、Apostate 155 与 Adryfish 150 双内核适配、语言/字体/DPR/窗口尺寸配置、noVNC SSO 状态机、模块化无环依赖护栏、下载文件的存取与路径安全、缓存迁移与只恢复 `profile/`，以及多连接并发租约锁等完整回归用例。
 
 用例会占用固定端口（`19201` 起），请串行运行，不要并行拆分。
 

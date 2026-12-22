@@ -39,7 +39,9 @@ services:
       - "127.0.0.1:${NOVNC_PORT:-6081}:6080"
       - "127.0.0.1:${PANEL_PORT:-9300}:9300"
     volumes:
-      - ./profile:/profile
+      - ./profile:/profile       # 登录状态、环境配置、字体：要备份的只有这里和 .env
+      - ./downloads:/downloads   # 浏览器下载的文件，按环境分目录
+      - ./cache:/cache           # 可重新生成的缓存，不用备份，随时可删
     security_opt:
       - no-new-privileges:true
     ulimits:

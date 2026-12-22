@@ -724,6 +724,8 @@ class ClusterTestEnv:
         self.fp_manager.MANAGER_DIR = mgr_dir
         self.fp_manager.ENVS_DIR = envs_dir
         self.fp_manager.PROFILES_FILE = mgr_dir / "profiles.json"
+        self.fp_manager.CACHE_ROOT = self.tmp_dir / "cache"
+        self.fp_manager.DOWNLOADS_ROOT = self.tmp_dir / "downloads"
         self.fp_manager.SINGBOX_TMP_DIR = sb_dir
         self.fp_manager.DECOR_BIN = str(self.tmp_dir / "nonexistent_decor.py")
         if hasattr(self.fp_manager, "INTERNAL_TOKEN_PATH"):

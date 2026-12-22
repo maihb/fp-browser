@@ -1,25 +1,24 @@
-"""Per-workspace download folder: lives on the data volume, listed / fetched / deleted from the console."""
+"""Per-workspace download folder: listed / fetched / deleted from the console."""
 
 from __future__ import annotations
 
 import asyncio
 import os
-from pathlib import Path
 import stat
 from typing import BinaryIO
 
 from . import config as cfg
+from . import storage_layout
 
-DIR_NAME = "Downloads"
 PARTIAL_SUFFIX = ".crdownload"
 _MISSING = "文件不存在或已删除"
 
 
-def prepare_downloads(user_data_dir: Path, prefs: dict) -> None:
+def prepare_downloads(env_id: str, prefs: dict, browser_user: str | None) -> None:
     """Point Chromium at the workspace's own folder instead of the $HOME/Downloads shared by all workspaces."""
-    target = user_data_dir / DIR_NAME
+    target = storage_layout.downloads_dir(env_id)
     try:
-        target.mkdir(exist_ok=True)
+        storage_layout.make_env_dir(target, browser_user)
     except OSError as exc:
         # 只影响下载位置，不能连累同一份 Preferences 里的语言和媒体设备设置。
         cfg.log(f"准备下载目录失败，沿用浏览器默认位置 ({target}): {exc}")
@@ -30,9 +29,9 @@ def prepare_downloads(user_data_dir: Path, prefs: dict) -> None:
 
 # 管理进程是 root，而这个目录归浏览器用户所有：目录和文件都不跟随符号链接，
 # 否则浏览器一旦被攻破，放一个链接就能借管理台读到 root 才能看的文件。
-def _open_dir(user_data_dir: str) -> int:
+def _open_dir(env_id: str) -> int:
     try:
-        return os.open(Path(user_data_dir) / DIR_NAME, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        return os.open(storage_layout.downloads_dir(env_id), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
         raise
     except OSError as exc:
@@ -44,10 +43,10 @@ def _check_name(name: str) -> None:
         raise ValueError("文件名无效")
 
 
-def list_files(user_data_dir: str) -> list[dict]:
+def list_files(env_id: str) -> list[dict]:
     """Regular files only, newest first. Sub-folders and Chromium's hidden temp files are left out."""
     try:
-        dir_fd = _open_dir(user_data_dir)
+        dir_fd = _open_dir(env_id)
     except FileNotFoundError:
         return []
     files: list[dict] = []
@@ -74,10 +73,10 @@ def list_files(user_data_dir: str) -> list[dict]:
     return files
 
 
-def open_file(user_data_dir: str, name: str) -> tuple[BinaryIO, int]:
+def open_file(env_id: str, name: str) -> tuple[BinaryIO, int]:
     _check_name(name)
     try:
-        dir_fd = _open_dir(user_data_dir)
+        dir_fd = _open_dir(env_id)
         try:
             # O_NONBLOCK：万一是命名管道，打开时不会一直卡住。
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
@@ -94,10 +93,10 @@ def open_file(user_data_dir: str, name: str) -> tuple[BinaryIO, int]:
     return os.fdopen(fd, "rb"), st.st_size
 
 
-def delete_file(user_data_dir: str, name: str) -> None:
+def delete_file(env_id: str, name: str) -> None:
     _check_name(name)
     try:
-        dir_fd = _open_dir(user_data_dir)
+        dir_fd = _open_dir(env_id)
         try:
             if not stat.S_ISREG(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode):
                 raise KeyError(_MISSING)
@@ -111,19 +110,18 @@ def delete_file(user_data_dir: str, name: str) -> None:
 class DownloadsMixin:
     """Console-facing access. Works whether or not the workspace is running."""
 
-    async def _downloads_owner_dir(self, env_id: str) -> str:
+    async def _require_env(self, env_id: str) -> str:
         async with self.state_lock:
-            prof = self.find_profile(env_id)
-            if not prof:
+            if not self.find_profile(env_id):
                 raise KeyError(f"工作区 '{env_id}' 不存在")
-            return str(prof["user_data_dir"])
+        return env_id
 
     async def list_downloads(self, env_id: str) -> list[dict]:
-        return await asyncio.to_thread(list_files, await self._downloads_owner_dir(env_id))
+        return await asyncio.to_thread(list_files, await self._require_env(env_id))
 
     async def open_download(self, env_id: str, name: str) -> tuple[BinaryIO, int]:
-        return await asyncio.to_thread(open_file, await self._downloads_owner_dir(env_id), name)
+        return await asyncio.to_thread(open_file, await self._require_env(env_id), name)
 
     async def delete_download(self, env_id: str, name: str) -> None:
-        await asyncio.to_thread(delete_file, await self._downloads_owner_dir(env_id), name)
+        await asyncio.to_thread(delete_file, await self._require_env(env_id), name)
         cfg.log(f"已删除 {env_id} 的一个下载文件")

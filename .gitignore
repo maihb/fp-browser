@@ -8,6 +8,8 @@
 profile/
 _fp_manager/
 data/
+/server/downloads/
+/server/cache/
 
 # Remote desktop connection files & backups
 *.rdp

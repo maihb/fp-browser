@@ -33,7 +33,7 @@ def _user_dir(env: ClusterTestEnv, env_id: str) -> Path:
 
 
 def _downloads(env: ClusterTestEnv, env_id: str) -> Path:
-    path = _user_dir(env, env_id) / "Downloads"
+    path = env.tmp_dir / "downloads" / env_id
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -45,7 +45,7 @@ async def test_each_workspace_downloads_into_its_own_folder() -> None:
         for env_id in ("env-01", "env-02"):
             await env.mgr.start_profile(env_id, focus_window=False)
             prefs = json.loads((_user_dir(env, env_id) / "Default/Preferences").read_text(encoding="utf-8"))
-            expected = _user_dir(env, env_id) / "Downloads"
+            expected = env.tmp_dir / "downloads" / env_id
             assert prefs["download"]["default_directory"] == str(expected)
             assert prefs["savefile"]["default_directory"] == str(expected)
             assert expected.is_dir()
@@ -56,7 +56,7 @@ async def test_each_workspace_downloads_into_its_own_folder() -> None:
 @_async_test
 async def test_unusable_download_folder_keeps_other_preferences() -> None:
     async with ClusterTestEnv() as env:
-        (_user_dir(env, "env-02") / "Downloads").write_text("not a folder", encoding="utf-8")
+        (env.tmp_dir / "downloads").write_text("not a folder", encoding="utf-8")
         await env.mgr.start_profile("env-02", focus_window=False)
         prefs = json.loads((_user_dir(env, "env-02") / "Default/Preferences").read_text(encoding="utf-8"))
         assert "download" not in prefs
@@ -147,9 +147,7 @@ async def test_links_and_paths_cannot_leave_the_folder() -> None:
             real = env.tmp_dir / "elsewhere"
             real.mkdir()
             (real / "secret.txt").write_text("root only", encoding="utf-8")
-            other = _user_dir(env, "env-03")
-            other.mkdir(parents=True, exist_ok=True)
-            (other / "Downloads").symlink_to(real)
+            (env.tmp_dir / "downloads/env-03").symlink_to(real)
             for tail in ("", "/secret.txt"):
                 async with sess.get(f"{env.mgr_base}/api/profiles/env-03/downloads{tail}") as resp:
                     assert resp.status == 403

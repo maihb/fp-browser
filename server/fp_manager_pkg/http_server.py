@@ -15,7 +15,9 @@ import urllib.parse
 
 from . import config as cfg
 from . import singbox_relay
+from . import storage_layout
 from . import ui_assets
+from .browser_engine import resolve_browser_user
 from .manager import FingerprintManager
 
 
@@ -782,6 +784,7 @@ class AsyncHTTPServer:
 async def main() -> int:
     mgr = FingerprintManager()
     mgr.load_or_init_state()
+    storage_layout.prepare_on_boot(mgr.state["profiles"], resolve_browser_user()[0])
 
     loop = asyncio.get_running_loop()
     stop_event = asyncio.Event()

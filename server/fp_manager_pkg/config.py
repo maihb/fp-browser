@@ -18,6 +18,8 @@ PROFILE_ROOT: Path
 MANAGER_DIR: Path
 ENVS_DIR: Path
 PROFILES_FILE: Path
+CACHE_ROOT: Path
+DOWNLOADS_ROOT: Path
 
 MANAGER_HOST: str
 MANAGER_PORT: int
@@ -107,7 +109,7 @@ def _env_port(name: str, default: int) -> int:
 
 
 _RELOADED_CONFIG_KEYS: tuple[str, ...] = (
-    "PROFILE_ROOT", "MANAGER_DIR", "ENVS_DIR", "PROFILES_FILE",
+    "PROFILE_ROOT", "MANAGER_DIR", "ENVS_DIR", "PROFILES_FILE", "CACHE_ROOT", "DOWNLOADS_ROOT",
     "MANAGER_HOST", "MANAGER_PORT", "PUBLIC_GATEWAY_URL",
     "DEFAULT_SEED", "DEFAULT_PLATFORM", "DEFAULT_LANG", "DEFAULT_TIMEZONE",
     "GL_BACKEND", "CHROME_BIN", "SINGBOX_BIN", "XRAY_BIN", "SINGBOX_TMP_DIR",
@@ -130,7 +132,7 @@ _RELOADED_CONFIG_KEYS: tuple[str, ...] = (
 
 def reload_from_env() -> None:
     """Populate configuration globals from current process environment variables."""
-    global PROFILE_ROOT, MANAGER_DIR, ENVS_DIR, PROFILES_FILE
+    global PROFILE_ROOT, MANAGER_DIR, ENVS_DIR, PROFILES_FILE, CACHE_ROOT, DOWNLOADS_ROOT
     global MANAGER_HOST, MANAGER_PORT, PUBLIC_GATEWAY_URL
     global DEFAULT_SEED, DEFAULT_PLATFORM, DEFAULT_LANG, DEFAULT_TIMEZONE
     global GL_BACKEND, CHROME_BIN, SINGBOX_BIN, XRAY_BIN, SINGBOX_TMP_DIR
@@ -153,6 +155,8 @@ def reload_from_env() -> None:
     MANAGER_DIR = PROFILE_ROOT / "_fp_manager"
     ENVS_DIR = MANAGER_DIR / "envs"
     PROFILES_FILE = MANAGER_DIR / "profiles.json"
+    CACHE_ROOT = Path(os.environ.get("FP_CACHE_ROOT", "/cache"))
+    DOWNLOADS_ROOT = Path(os.environ.get("FP_DOWNLOADS_ROOT", "/downloads"))
 
     MANAGER_HOST = os.environ.get("FP_MANAGER_HOST", "0.0.0.0")
     MANAGER_PORT = int(os.environ.get("FP_MANAGER_PORT", "9300"))

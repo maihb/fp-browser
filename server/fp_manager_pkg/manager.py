@@ -17,6 +17,7 @@ from . import config as cfg
 from . import fingerprint_env
 from . import proxy_parser
 from . import singbox_relay
+from . import storage_layout
 from . import x11_bridge
 from .agent_lease import AgentLeaseMixin
 from .auth import AdminAuthMixin
@@ -1273,6 +1274,7 @@ class FingerprintManager(AdminAuthMixin, AgentLeaseMixin, HandoffMixin, ExitInfo
         envs_root = cfg.ENVS_DIR.resolve()
         if envs_root in udir.parents and udir.exists():
             shutil.rmtree(udir, ignore_errors=True)
+        storage_layout.remove_env_dirs(env_id)
         if next_focus:
             await self.focus_profile_window(next_focus)
         await self._sync_handoff_x11(focus_head=bool(next_focus))
