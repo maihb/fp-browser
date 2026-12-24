@@ -14,7 +14,7 @@ from . import config as cfg
 from . import constants as const
 from . import dialog_actions as dlg
 
-BROWSER_EXIT_WAIT_SEC = 10.0
+BROWSER_EXIT_WAIT_SEC = 6.0
 
 
 class HarnessLeaseMixin:
@@ -401,7 +401,7 @@ class HarnessLeaseMixin:
             sess, _ = await self._get_exclusive_session(env_id)
             await dlg.cancel_leftover(sess)
             with contextlib.suppress(ConnectionError, TimeoutError, const.HarnessError):
-                await sess.send("Browser.close", timeout=10.0)
+                await sess.send("Browser.close", timeout=BROWSER_EXIT_WAIT_SEC)
             self._sessions.pop(env_id, None)
             await sess.close()
             deadline = time.monotonic() + BROWSER_EXIT_WAIT_SEC

@@ -13,6 +13,7 @@ import time
 import urllib.parse
 import json
 
+from . import browser_close
 from . import config as cfg
 from . import fingerprint_env
 from . import proxy_parser
@@ -559,6 +560,7 @@ class FingerprintManager(
                 if preserve_lease_from_validator:
                     eff_preserve = bool(val_res)
             rt = self.runtimes.pop(env_id, None)
+            cdp_port = int((self.find_profile(env_id) or {}).get("cdp_port") or 0)
             if bump_epoch:
                 self._bump_epoch_locked(env_id)
             if not eff_preserve:
@@ -569,8 +571,9 @@ class FingerprintManager(
         if rt:
             if rt.proc.returncode is None:
                 try:
-                    rt.proc.terminate()
-                    await asyncio.wait_for(rt.proc.wait(), timeout=6.0)
+                    if not await browser_close.quit_gracefully(rt.proc, cdp_port):
+                        rt.proc.terminate()
+                        await asyncio.wait_for(rt.proc.wait(), timeout=6.0)
                 except asyncio.TimeoutError:
                     try:
                         rt.proc.kill()

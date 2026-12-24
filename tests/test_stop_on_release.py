@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fp_release_env(stop_browser=true): the browser goes away with the lease, and never under someone else."""
+"""Closing a browser must let it save first: from the console, on container shutdown, and via fp_release_env."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from test_security_and_concurrency import ClusterTestEnv, _async_test  # noqa: E
 ENV = "env-02"
 
 
-def _quits_when_asked(env: ClusterTestEnv) -> list[str]:
-    """Like Chromium: Browser.close ends the process. Returns the log of requests it received."""
+def _quits_when_asked(env: ClusterTestEnv, *, hung: bool = False) -> list[str]:
+    """Like Chromium: Browser.close ends the process, unless it hangs. Returns the log of requests it received."""
     port = env.mgr.find_profile(ENV)["cdp_port"]
     proc, asked = env.chrome_procs[port], []
 
@@ -29,7 +29,8 @@ def _quits_when_asked(env: ClusterTestEnv) -> list[str]:
         if pkt.get("method") != "Browser.close":
             return False
         asked.append("alive" if proc.returncode is None else "gone")
-        proc.terminate()
+        if not hung:
+            proc.terminate()
         return True
 
     env.chromes[port].custom_ws_responder = respond
@@ -39,6 +40,32 @@ def _quits_when_asked(env: ClusterTestEnv) -> list[str]:
 def _running(env: ClusterTestEnv) -> bool:
     rt = env.mgr.runtimes.get(ENV)
     return bool(rt and rt.proc.returncode is None)
+
+
+@_async_test
+async def test_console_stop_restart_and_shutdown_let_the_browser_save_first() -> None:
+    async with ClusterTestEnv() as env:
+        for stop in (env.mgr.stop_profile, env.mgr.restart_profile):
+            await env.mgr.start_profile(ENV)
+            asked = _quits_when_asked(env)
+            await stop(ENV)
+            assert asked == ["alive"], stop.__name__
+        assert _running(env), "restarted"
+
+        asked = _quits_when_asked(env)
+        await env.mgr.shutdown_all()
+        assert asked == ["alive"] and not _running(env)
+
+
+@_async_test
+async def test_console_stop_ends_a_hung_browser() -> None:
+    async with ClusterTestEnv() as env:
+        sys.modules["fp_manager_pkg.browser_close"].EXIT_WAIT_SEC = 0.3
+        await env.mgr.start_profile(ENV)
+        proc = env.chrome_procs[env.mgr.find_profile(ENV)["cdp_port"]]
+        assert _quits_when_asked(env, hung=True) == []
+        await env.mgr.stop_profile(ENV)
+        assert proc.returncode is not None and not _running(env)
 
 
 @_async_test
@@ -99,8 +126,10 @@ async def test_hung_or_already_stopped_browser() -> None:
         await env.mgr.update_profile(ENV, {"agent_enabled": True})
         harness = env.new_harness()
         sys.modules["fp_harness_pkg.lease_mixin"].BROWSER_EXIT_WAIT_SEC = 0.3
+        sys.modules["fp_manager_pkg.browser_close"].EXIT_WAIT_SEC = 0.3
         try:
             await harness.claim_env(ENV)
+            _quits_when_asked(env, hung=True)
             await harness.release_env(ENV, stop_browser=True)
             assert not _running(env), "a browser that ignores the request is ended by the server"
 

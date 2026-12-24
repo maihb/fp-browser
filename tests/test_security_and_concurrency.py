@@ -301,6 +301,7 @@ class FakeChromeInstance:
         self._site: web.TCPSite | None = None
         self._ws_seq = 0
         self._open_ws: set[web.WebSocketResponse] = set()
+        self.proc: FakeAsyncProcess | None = None
 
     def _record_and_check_host(self, request: web.Request, *, is_ws: bool = False) -> web.Response | None:
         host_val = str(request.headers.get("Host") or "")
@@ -520,6 +521,9 @@ class FakeChromeInstance:
                 sid = pkt.get("sessionId")
                 result: dict[str, Any] = {}
 
+                if method == "Browser.close" and self.proc is not None:
+                    self.proc.terminate()
+                    continue
                 if method == "Browser.getVersion":
                     result = {"product": "Chrome/134.0.0.0", "userAgent": "Mozilla/5.0"}
                 elif method in ("Browser.getWindowForTarget", "Browser.getWindowBounds"):
@@ -811,7 +815,7 @@ class ClusterTestEnv:
                         self.chromes.pop(cdp_port, None)
                     await inst.stop()
 
-                proc = FakeAsyncProcess(on_stop=_stop_chrome)
+                proc = inst.proc = FakeAsyncProcess(on_stop=_stop_chrome)
                 self.chrome_procs[cdp_port] = proc
                 return proc
             return await orig_create_subproc(program, *args, **kwargs)

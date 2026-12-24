@@ -24,7 +24,7 @@
 | **远程桌面一键打开** | “远程桌面”直接唤起本机的 Windows App（`rdp://`）并复制密码，也可以下载 `.rdp` 文件；noVNC 独立为“网页桌面”。不经反向代理、直接访问端口时也能用 |
 | **单独改名** | 列表里点铅笔就能改名，这也是唯一的改名入口，编辑配置时不会带上名称。`POST /api/profiles/<env_id>/rename` 只接受 `name`，不会误改指纹、代理等参数，也不需要重启浏览器 |
 | **显示出口 IP** | 运行中的环境显示实际出口 IP 和归属地，点击可重新检测；出口时区与环境时区不一致时给出提示 |
-| **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
+| **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起。停止、重启和关闭容器时先让浏览器自己退出、写完数据，刚登录的账号不会掉线；上游直接结束进程，会丢掉最近约 30 秒的 Cookie |
 | **下载文件取回本机** | 环境的“更多操作”菜单里有“下载文件”，可以把浏览器下载的文件存到本机或删除，环境没在运行也能用。每个环境用自己的下载目录（`downloads/<env_id>/`），重建容器不会丢；上游是所有环境共用容器内的一个目录，重建就没了 |
 | **账号数据与缓存分开存放** | 缓存放 `cache/`、下载的文件放 `downloads/`，`profile/` 只剩登录状态和配置，备份这一个目录就够，见[数据目录与备份](#5-数据目录与备份)；上游的缓存和账号数据混在 `profile/` 里 |
 | **AI 可以上传文件** | 新增 MCP 工具 `fp_upload_files`：把 AI 助手所在电脑上的图片、视频传到服务器，再交给网页的上传按钮，见[上传文件](#上传文件)。上游没有这个能力，点了上传按钮只会在远程桌面上弹出系统对话框 |
@@ -410,6 +410,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── desktop_assets/                  # 独立抽离的 xrdp / Openbox / tint2 配置文件
 │   ├── fp_manager.py                    # 多环境管理守护进程薄入口与兼容外观层
 │   ├── fp_manager_pkg/                  # 模块化管理后端（配置/代理/环境/内核适配/租约/HTTP/静态前端）
+│   │   ├── browser_close.py             # 停止前让浏览器自己退出，先把 Cookie 和标签页写进硬盘
 │   │   ├── browser_engine.py            # 可插拔 Chromium 内核适配器（Apostate 155 / Adryfish 150）
 │   │   ├── downloads.py                 # 每个环境的下载目录，管理台列出 / 取回 / 删除
 │   │   ├── exit_probe.py                # 出口 IP 与归属地查询
@@ -435,7 +436,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   ├── test_downloads.py                # 下载目录、取回与删除、路径安全测试
 │   ├── test_uploads_and_dialogs.py      # 文件上传全链路、网页弹窗应答、长连接下的等待时间测试
-│   ├── test_stop_on_release.py          # 释放环境时关闭浏览器、租约过期与人工接管时的处理测试
+│   ├── test_stop_on_release.py          # 停止、重启、关容器和 AI 释放环境时正常关闭浏览器的测试
 │   ├── test_storage_layout.py           # 缓存迁移、只恢复 profile/、挂载与清理测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
