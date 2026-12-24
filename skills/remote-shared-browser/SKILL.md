@@ -26,7 +26,7 @@ Always prefer the **`fp_browser` MCP tools** (registered in Hermes as `mcp__fp_b
 | `fp_upload_files` | `mcp__fp_browser__fp_upload_files` | Attach files from the machine running the MCP server to the page's upload button (`paths` + `ref`/`mark`/coordinates). |
 | `fp_verify_readonly` | `mcp__fp_browser__fp_verify_readonly` | Independent hardware-enforced read-only inspection (`mode="som"`), automatically acquiring and releasing a short-lived `readonly` lease. |
 | `fp_request_handoff` | `mcp__fp_browser__fp_request_handoff` | Pause automation on `env_id`, focus its color-coded window (with a `#DC2626` pending border), and request human assistance on the remote desktop. |
-| `fp_release_env` | `mcp__fp_browser__fp_release_env` | Release the exclusive workspace lease when your task finishes. |
+| `fp_release_env` | `mcp__fp_browser__fp_release_env` | Release the exclusive workspace lease when your task finishes. `stop_browser=true` also closes the browser to free memory. |
 
 ### Prohibited Legacy Operations
 1. **Never use DOM-injected visual annotation overlays (`browser_vision(..., annotate=True)`)**: DOM-injected overlays mutate live page nodes. Whenever visual layout or unlabeled controls need inspection, call `fp_observe(env_id=..., mode="som")`, which renders `[N]` boxes strictly out-of-band on PNG bytes in Python (`[N]` matches `@eN`).
@@ -89,5 +89,5 @@ When a result starts with `[JS_DIALOG_OPEN: ...]`, the page is paused until `fp_
 
 When operating across multiple accounts or workspaces concurrently:
 1. **Tag-Aware Discovery**: Call `fp_list_envs()` (or `fp_list_envs(tag="...")` when the user specifies an account group/purpose tag) to inspect `tags`, `agent_enabled`, `active_tab`, and `availability == "free"`, then assign **one distinct `env_id` per worker subagent**.
-2. **Worker Claim**: Call `fp_claim_env(env_id=..., owner=...)` — or `fp_claim_env(env_id="auto", tags=["..."], owner=...)` to atomically claim any free workspace matching required tags -> `fp_observe` / `fp_act` -> `fp_release_env(env_id=...)` when finished.
+2. **Worker Claim**: Call `fp_claim_env(env_id=..., owner=...)` — or `fp_claim_env(env_id="auto", tags=["..."], owner=...)` to atomically claim any free workspace matching required tags -> `fp_observe` / `fp_act` -> `fp_release_env(env_id=...)` when finished. Only when the user wants finished workspaces closed (for example to work through many accounts in turn), pass `stop_browser=true` after confirming that uploads and publishing are done; sign-ins and tabs come back on the next claim.
 3. **Independent Verification**: Call `fp_verify_readonly(env_id=..., mode="som")` to capture an independent, non-intrusive read-only verification snapshot without disturbing desktop focus.

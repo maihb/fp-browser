@@ -27,6 +27,7 @@ class NativeCDPSession:
     _ALLOWED_DOMAINS = frozenset({
         "Browser", "Target", "Page", "DOM", "DOMSnapshot", "Accessibility", "Input", "Network",
     })
+    _FOCUS_EMULATION = "Emulation.setFocusEmulationEnabled"  # 其余 Emulation 方法会改指纹，一律不放行
 
     def __init__(
         self,
@@ -411,7 +412,7 @@ class NativeCDPSession:
         # Strict client-side positive allowlist: never allow V8 runtime/debugger, script injection, or focus-steal!
         domain = method.split(".", 1)[0]
         if (
-            domain not in self._ALLOWED_DOMAINS
+            (domain not in self._ALLOWED_DOMAINS and method != self._FOCUS_EMULATION)
             or "ScriptToEvaluate" in method
             or method == "Target.activateTarget"
             or method == "DOM.setOuterHTML"
@@ -547,6 +548,8 @@ class NativeCDPSession:
         ]
         if self.mode == "exclusive":
             init_tasks.append(self.send("Network.enable", {"maxPostDataSize": 0}, session_id=sid, timeout=6.0))
+            # 不在前台的标签页，每次点击要等十几秒才有回应。让页面自认为在前台就正常了，也不会切走操作员眼前的窗口。
+            init_tasks.append(self.send(self._FOCUS_EMULATION, {"enabled": True}, session_id=sid, timeout=6.0))
         await asyncio.gather(*init_tasks, return_exceptions=True)
 
         try:

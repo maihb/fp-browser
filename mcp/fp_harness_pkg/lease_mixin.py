@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
 import time
 from typing import Any
@@ -12,6 +13,8 @@ from . import cdp_session
 from . import config as cfg
 from . import constants as const
 from . import dialog_actions as dlg
+
+BROWSER_EXIT_WAIT_SEC = 10.0
 
 
 class HarnessLeaseMixin:
@@ -379,10 +382,47 @@ class HarnessLeaseMixin:
         self._sessions[env_id] = sess
         return sess, lease
 
-    async def release_env(self, env_id: str) -> dict[str, Any]:
+    async def _stop_browser(self, env_id: str) -> None:
+        """Let the browser quit by itself, then have the server clean up (which also drops the lease).
+
+        服务端的停止是直接结束进程，最近半分钟内写入的 Cookie 还没落盘，刚登录的账号会掉线；浏览器自己退出时会先写完。
+        """
+        gw = self._get_gw()
+        base = f"{gw.http_base}/profiles/{urllib.parse.quote(env_id, safe='')}"
+
+        async def running() -> bool:
+            status, data = await self._http.request_json("GET", base, gw=gw, retries=1)
+            if status >= 400:
+                self._raise_gateway_http_error(status, data, env_id)
+            return bool((data.get("profile") or {}).get("running"))
+
+        if await running():
+            # 环境被别人占用，或正在等人工处理时，会在这里被拒绝。
+            sess, _ = await self._get_exclusive_session(env_id)
+            await dlg.cancel_leftover(sess)
+            with contextlib.suppress(ConnectionError, TimeoutError, const.HarnessError):
+                await sess.send("Browser.close", timeout=10.0)
+            self._sessions.pop(env_id, None)
+            await sess.close()
+            deadline = time.monotonic() + BROWSER_EXIT_WAIT_SEC
+            while await running() and time.monotonic() < deadline:
+                await asyncio.sleep(0.2)
+
+        rec = self._leases.get((env_id, "exclusive"))
+        lease = {"lease_id": rec.lease_id} if rec else {}
+        status, data = await self._http.request_json("POST", f"{base}/stop", json_body=lease, gw=gw, retries=1)
+        # 操作员已经在管理台停掉它时，租约也一起没了，这正是想要的结果。
+        if status >= 400 and (data.get("error_code") != "LEASE_EXPIRED" or await running()):
+            self._raise_gateway_http_error(status, data, env_id)
+
+    async def release_env(self, env_id: str, *, stop_browser: bool = False) -> dict[str, Any]:
         clean_eid = cfg._validate_env_id(env_id, allow_auto=False)
         gw = self._get_gw()
         async with self._op_lock_for(clean_eid):
+            if stop_browser:
+                await self._stop_browser(clean_eid)
+                self._leases.pop((clean_eid, "exclusive"), None)
+                return {"ok": True, "env_id": clean_eid, "released": True, "browser_running": False}
             sess = self._sessions.pop(clean_eid, None)
             if sess is not None:
                 await dlg.cancel_leftover(sess)

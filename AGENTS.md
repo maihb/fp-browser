@@ -22,7 +22,7 @@
 
 本仓库是 [`ashvvvvv/agent-fingerprint-browser`](https://github.com/ashvvvvv/agent-fingerprint-browser) 的 fork，还会继续合并上游，所以：
 
-- **尽量不改 `mcp/`**，上游正在大幅重构，改了以后很难合并。必须加的能力放新文件，目前有 `uploads.py`（上传文件）和 `dialog_actions.py`（应答网页弹窗），接入点在 `harness.py`、`cdp_session.py`、`lease_mixin.py`、`fp_browser_mcp.py`；`cdp_session.py` 里还改了 `inflight_requests` 的等待判断。上游的 RC 分支有自己的 `dialogs.py`，合并时二选一。
+- **尽量不改 `mcp/`**，上游正在大幅重构，改了以后很难合并。必须加的能力放新文件，目前有 `uploads.py`（上传文件）和 `dialog_actions.py`（应答网页弹窗），接入点在 `harness.py`、`cdp_session.py`、`lease_mixin.py`（另有释放时关浏览器）、`fp_browser_mcp.py`；`cdp_session.py` 里还改了 `inflight_requests` 的等待判断。上游的 RC 分支有自己的 `dialogs.py`，合并时二选一。
 - 新功能优先放到新文件（如 `exit_probe.py`、`session_resume.py`），原文件只留少量接入代码。
 - 不改浏览器内核；内核版本由 `server/Dockerfile` 的 `FP_URL` 和 `FP_SHA256` 决定。
 - 和上游有差异的功能，同步更新 README 的“与上游的区别”。

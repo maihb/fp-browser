@@ -29,7 +29,8 @@
 | **账号数据与缓存分开存放** | 缓存放 `cache/`、下载的文件放 `downloads/`，`profile/` 只剩登录状态和配置，备份这一个目录就够，见[数据目录与备份](#5-数据目录与备份)；上游的缓存和账号数据混在 `profile/` 里 |
 | **AI 可以上传文件** | 新增 MCP 工具 `fp_upload_files`：把 AI 助手所在电脑上的图片、视频传到服务器，再交给网页的上传按钮，见[上传文件](#上传文件)。上游没有这个能力，点了上传按钮只会在远程桌面上弹出系统对话框 |
 | **AI 可以应答页面弹窗** | 网页弹出确认框、“离开此页？”时立刻告诉 AI，由它用 `accept_dialog` / `dismiss_dialog` 应答；上游会一直等到超时 |
-| **AI 操作更快** | 页面上有长连接或跨域 iframe 时，不再每个动作都等满 2.5 秒 |
+| **AI 用完可以关浏览器** | `fp_release_env` 加上 `stop_browser: true`，做完一个账号就关掉它的浏览器，适合账号多、内存不够同时开的情况。登录状态和标签页保留，下次领取时自动恢复；默认不关 |
+| **AI 操作更快** | 页面上有长连接或跨域 iframe 时，不再每个动作都等满 2.5 秒；操作不在前台的标签页，点击不再要等 15 秒，也不会切走你正在看的窗口 |
 | **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
@@ -299,7 +300,7 @@ python -m venv $HOME\.fp-browser-venv
 | `fp_upload_files` | 把本机的图片、视频等文件交给当前页面的上传按钮 |
 | `fp_verify_readonly` | 临时以只读租约抓一次页面快照，不改页面也不抢焦点 |
 | `fp_request_handoff` | 遇到登录失效、2FA 或验证码时暂停自动化，红框提醒人工处理 |
-| `fp_release_env` | 结束任务并释放环境锁 |
+| `fp_release_env` | 结束任务并释放环境锁；`stop_browser: true` 时同时关闭浏览器，腾出内存 |
 
 #### 上传文件
 
@@ -434,6 +435,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   ├── test_downloads.py                # 下载目录、取回与删除、路径安全测试
 │   ├── test_uploads_and_dialogs.py      # 文件上传全链路、网页弹窗应答、长连接下的等待时间测试
+│   ├── test_stop_on_release.py          # 释放环境时关闭浏览器、租约过期与人工接管时的处理测试
 │   ├── test_storage_layout.py           # 缓存迁移、只恢复 profile/、挂载与清理测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example

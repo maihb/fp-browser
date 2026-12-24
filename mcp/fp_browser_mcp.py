@@ -370,7 +370,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         "name": "fp_release_env",
         "description": (
             "Release the exclusive workspace lease held for env_id and close its local CDP session "
-            "when the assigned task is complete."
+            "when the assigned task is complete. The browser keeps running unless stop_browser is true."
         ),
         "annotations": {"readOnlyHint": False, "destructiveHint": False},
         "inputSchema": {
@@ -379,6 +379,15 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "env_id": {
                     "type": "string",
                     "description": "Target workspace ID whose lease should be released.",
+                },
+                "stop_browser": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Also close the browser to free memory. Use it only when the user asked for finished workspaces "
+                        "to be closed, the operator may be watching the window otherwise. Sign-ins and open tabs come back on the next fp_claim_env, unsaved input does not. "
+                        "Check first that uploads and publishing have finished."
+                    ),
                 },
             },
             "required": ["env_id"],
@@ -526,7 +535,7 @@ class DualFramingStdioServer:
 
             if name == "fp_release_env":
                 env_id = _validate_mcp_env_id(args.get("env_id"), allow_auto=False)
-                res = await self.core.release_env(env_id)
+                res = await self.core.release_env(env_id, stop_browser=args.get("stop_browser") is True)
                 return {
                     "content": self._build_content_blocks(json.dumps(res, ensure_ascii=False)),
                     "isError": False,
