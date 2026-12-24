@@ -15,6 +15,7 @@ from . import cdp_proxy
 from . import config as cfg
 from . import manager_client as mgr_client
 from . import security as sec
+from . import uploads
 
 
 _HEALTH_MAX_BODY_BYTES = 65536
@@ -336,6 +337,8 @@ def create_app(
     app.router.add_post("/{token}/profiles/claim", api_pool_claim)
     app.router.add_get("/{token}/profiles/{env_id}", api_profile_detail)
     app.router.add_get("/{token}/profiles/{env_id}/wait-resume", api_wait_resume)
+    app.router.add_get(uploads.ROUTE, uploads.api_upload, allow_head=False)
+    app.router.add_put(uploads.ROUTE, uploads.api_upload)
     app.router.add_post("/{token}/profiles/{env_id}/{action}", api_profile_action)
     app.router.add_route("*", "/{token}/l/{lease_id}/p/{env_id}", cdp_proxy.proxy_cdp)
     app.router.add_route("*", "/{token}/l/{lease_id}/p/{env_id}/{rest:.*}", cdp_proxy.proxy_cdp)

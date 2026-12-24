@@ -4,7 +4,7 @@
 
 # FP Browser
 
-> 本仓库是 [ashvvvvv/agent-fingerprint-browser](https://github.com/ashvvvvv/agent-fingerprint-browser) 的 fork，重点改进管理台和远程桌面的日常使用，浏览器内核与 MCP 部分跟随上游。差异见[与上游的区别](#与上游的区别)。
+> 本仓库是 [ashvvvvv/agent-fingerprint-browser](https://github.com/ashvvvvv/agent-fingerprint-browser) 的 fork，重点改进管理台和远程桌面的日常使用，并给 MCP 补上文件上传等发布内容要用的能力，浏览器内核跟随上游。差异见[与上游的区别](#与上游的区别)。
 
 [![Chromium](https://img.shields.io/badge/Apostate%20Chromium-155.0.8059-2563eb?style=flat-square)](https://github.com/heretic-tech/apostate)
 [![sing-box](https://img.shields.io/badge/sing--box-v1.14.4-7c3aed?style=flat-square)](https://github.com/SagerNet/sing-box)
@@ -27,6 +27,9 @@
 | **重启后恢复现场** | 容器重启后自动拉起之前在运行的环境，浏览器启动时恢复上次的标签页；手动停止的环境不会被拉起 |
 | **下载文件取回本机** | 环境的“更多操作”菜单里有“下载文件”，可以把浏览器下载的文件存到本机或删除，环境没在运行也能用。每个环境用自己的下载目录（`downloads/<env_id>/`），重建容器不会丢；上游是所有环境共用容器内的一个目录，重建就没了 |
 | **账号数据与缓存分开存放** | 缓存放 `cache/`、下载的文件放 `downloads/`，`profile/` 只剩登录状态和配置，备份这一个目录就够，见[数据目录与备份](#5-数据目录与备份)；上游的缓存和账号数据混在 `profile/` 里 |
+| **AI 可以上传文件** | 新增 MCP 工具 `fp_upload_files`：把 AI 助手所在电脑上的图片、视频传到服务器，再交给网页的上传按钮，见[上传文件](#上传文件)。上游没有这个能力，点了上传按钮只会在远程桌面上弹出系统对话框 |
+| **AI 可以应答页面弹窗** | 网页弹出确认框、“离开此页？”时立刻告诉 AI，由它用 `accept_dialog` / `dismiss_dialog` 应答；上游会一直等到超时 |
+| **AI 操作更快** | 页面上有长连接或跨域 iframe 时，不再每个动作都等满 2.5 秒 |
 | **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
@@ -239,7 +242,7 @@ cdp.example.com {
 | 宿主机目录 | 容器内 | 内容 | 要备份吗 |
 | :--- | :--- | :--- | :--- |
 | `./profile` | `/profile` | 各环境的登录状态、标签页、指纹与代理配置、自定义字体 | **要**，丢了每个账号都得重新登录 |
-| `./downloads` | `/downloads` | 浏览器下载的文件，按环境分目录 | 自己决定 |
+| `./downloads` | `/downloads` | 浏览器下载的文件，按环境分目录；`.uploads/` 是 AI 上传时的中转文件，7 天没再用到就自动删除 | 自己决定 |
 | `./cache` | `/cache` | 网页缓存、脚本缓存、着色器缓存等 | 不用，停掉容器后可以直接删 |
 
 - Chromium 不支持单独指定大部分缓存的位置，所以 `profile/` 里的缓存目录是指向 `/cache` 的符号链接，备份工具保存链接本身即可，不要跟随。
@@ -285,17 +288,32 @@ python -m venv $HOME\.fp-browser-venv
 & "$HOME\.fp-browser-venv\Scripts\pip.exe" install -r mcp\requirements.txt
 ```
 
-提供的 7 个 MCP 工具：
+提供的 8 个 MCP 工具：
 
 | 工具名 | 作用 |
 | :--- | :--- |
 | `fp_list_envs` | 查看已授权的环境列表、标签、空闲状态和当前标签页（支持 `tag` 过滤） |
 | `fp_claim_env` | 锁定指定环境（或按 `tags` 自动挑一个空闲环境），未启动时在后台拉起 |
 | `fp_observe` | 获取当前页面状态头、可交互元素列表（`@eN`）及可选离屏编号截图（`compact` / `som` / `raw`） |
-| `fp_act` | 执行单步或批量操作（点击、输入、按键、滚动、跳转、新开/切换标签页等） |
+| `fp_act` | 执行单步或批量操作（点击、输入、按键、滚动、跳转、新开/切换标签页、应答网页弹窗等） |
+| `fp_upload_files` | 把本机的图片、视频等文件交给当前页面的上传按钮 |
 | `fp_verify_readonly` | 临时以只读租约抓一次页面快照，不改页面也不抢焦点 |
 | `fp_request_handoff` | 遇到登录失效、2FA 或验证码时暂停自动化，红框提醒人工处理 |
 | `fp_release_env` | 结束任务并释放环境锁 |
+
+#### 上传文件
+
+`fp_upload_files` 读的是**运行 MCP 的那台电脑**上的文件，AI 助手给出路径和页面上的上传按钮即可：
+
+```json
+{"env_id": "env-01", "paths": ["/Users/me/videos/demo.mp4"], "ref": "@e5"}
+```
+
+- 文件先经网关传到服务器，再由浏览器交给网页，不会弹出系统的文件选择框。跨域 iframe 里的上传按钮也能用。
+- 不传按钮时，直接使用页面里符合文件类型的 `<input type=file>`。
+- 单个文件最大 4 GB。同一个文件重试时不会重传，长时间传输会自动续租约。
+- 工具返回只代表网页拿到了文件，网站自己的上传和转码进度要继续观察页面。
+- 网关前面有反向代理时，要放开请求体大小限制（如 nginx 的 `client_max_body_size`）；AI 客户端有工具超时限制的（如 Codex 默认 60 秒），传大视频要调大。
 
 网关地址读取优先级：`FP_BROWSER_CDP_URL` -> `BROWSER_CDP_URL` -> `~/.hermes/config.yaml` 里的 `browser.cdp_url`。配套的助手操作说明在 [`skills/remote-shared-browser/SKILL.md`](skills/remote-shared-browser/SKILL.md)，复制到对应客户端的技能目录即可。
 
@@ -367,6 +385,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 | `POST /<CDP_TOKEN>/profiles/<env_id>/claim` | 申领指定环境的 `exclusive` 或 `readonly` 租约（支持 `Idempotency-Key`） |
 | `POST /<CDP_TOKEN>/profiles/<env_id>/renew` | 续期租约（默认 120s，上限 1800s） |
 | `POST /<CDP_TOKEN>/profiles/<env_id>/release` | 释放租约 |
+| `PUT /<CDP_TOKEN>/profiles/<env_id>/uploads/<sha256>/<文件名>` | 上传一个文件，返回浏览器可用的路径；同一路径用 `GET` 查询是否已存在。都要带 `X-Lease-Id`（独占租约） |
 | `POST /<CDP_TOKEN>/profiles/<env_id>/handoff` | 触发人工接管挂起并断开自动化 WS（`4423`） |
 | `GET /<CDP_TOKEN>/profiles/<env_id>/wait-resume` | 长轮询等待人工在 Web 管理台点击“完成接管”恢复（网关不提供 Agent 侧 `resume` 接口，仅限人类操作解除挂起） |
 | `WSS /<CDP_TOKEN>/l/<lease_id>/p/<env_id>/devtools/browser/...` | 带租约约束的 CDP WebSocket 入口 |
@@ -394,6 +413,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   │   ├── downloads.py                 # 每个环境的下载目录，管理台列出 / 取回 / 删除
 │   │   ├── exit_probe.py                # 出口 IP 与归属地查询
 │   │   ├── session_resume.py            # 记录运行中的环境，容器重启后自动拉起
+│   │   ├── uploads.py                   # 接收 AI 助手传来的文件，供网页的上传按钮使用
 │   │   ├── storage_layout.py            # 把缓存和下载移出账号目录，让 profile/ 只剩要备份的数据
 │   │   └── static/                      # 独立抽离的控制台 HTML/CSS/JS 与 /fp-check 页面
 │   ├── fp_decor.py                      # X11 彩色边框与顶部状态条
@@ -405,7 +425,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 ├── mcp/
 │   ├── fp_browser_mcp.py                # 标准 stdio MCP Server
 │   ├── fp_harness_core.py               # 原生 CDP 调度薄入口与兼容外观层
-│   ├── fp_harness_pkg/                  # 模块化 CDP 执行核（会话/输入分发/DOM+AX 观测/Pillow SoM/租约）
+│   ├── fp_harness_pkg/                  # 模块化 CDP 执行核（会话/输入分发/DOM+AX 观测/Pillow SoM/租约/文件上传/网页弹窗）
 │   └── requirements.txt
 ├── skills/remote-shared-browser/
 │   └── SKILL.md                         # 配套 AI 助手使用规范
@@ -413,6 +433,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   ├── test_security_and_concurrency.py # 鉴权、代理回滚、指纹配置、隔离与并发竞态回归套件
 │   ├── test_console_usability.py        # 改名、出口 IP、远程桌面入口与重启恢复测试
 │   ├── test_downloads.py                # 下载目录、取回与删除、路径安全测试
+│   ├── test_uploads_and_dialogs.py      # 文件上传全链路、网页弹窗应答、长连接下的等待时间测试
 │   ├── test_storage_layout.py           # 缓存迁移、只恢复 profile/、挂载与清理测试
 │   └── test_fp_manager_modular_architecture.py # 模块化 DAG、体量门禁、资产校验与内核适配器测试
 ├── .env.example
@@ -429,7 +450,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 pytest tests -v
 ```
 
-测试覆盖登录鉴权与 CSRF/XSS 防护、内部令牌隔离、代理热切换与回滚、Apostate 155 与 Adryfish 150 双内核适配、语言/字体/DPR/窗口尺寸配置、noVNC SSO 状态机、模块化无环依赖护栏、下载文件的存取与路径安全、缓存迁移与只恢复 `profile/`，以及多连接并发租约锁等完整回归用例。
+测试覆盖登录鉴权与 CSRF/XSS 防护、内部令牌隔离、代理热切换与回滚、Apostate 155 与 Adryfish 150 双内核适配、语言/字体/DPR/窗口尺寸配置、noVNC SSO 状态机、模块化无环依赖护栏、下载文件的存取与路径安全、AI 上传文件与网页弹窗应答、缓存迁移与只恢复 `profile/`，以及多连接并发租约锁等完整回归用例。
 
 用例会占用固定端口（`19201` 起），请串行运行，不要并行拆分。
 

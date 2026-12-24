@@ -8,11 +8,13 @@ from . import (
     constants,
     config,
     http_client,
+    dialog_actions,
     cdp_session,
     input_dispatch,
     observation,
     som_renderer,
     lease_mixin,
+    uploads,
     harness,
 )
 
@@ -20,11 +22,13 @@ SUBMODULES = (
     constants,
     config,
     http_client,
+    dialog_actions,
     cdp_session,
     input_dispatch,
     observation,
     som_renderer,
     lease_mixin,
+    uploads,
     harness,
 )
 

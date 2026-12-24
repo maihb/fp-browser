@@ -18,14 +18,16 @@ from PIL import Image
 from . import cdp_session
 from . import config as cfg
 from . import constants as const
+from . import dialog_actions as dlg
 from . import http_client
 from . import input_dispatch as inp
 from . import lease_mixin
 from . import observation as obs
 from . import som_renderer as som
+from . import uploads
 
 
-class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
+class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin, uploads.HarnessUploadMixin):
     def __init__(self, default_owner: str | None = None) -> None:
         self._gw: const.GatewayEndpointConfig | None = None
         self._http = http_client.AsyncHTTPClient()
@@ -282,6 +284,8 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
         for attempt in range(total_attempts):
             try:
                 cdp, lease = await self._get_exclusive_session(env_id)
+                if cdp.open_dialogs:
+                    return dlg.receipt(cdp), None, {"url": cdp.active_url, "title": cdp.active_title}
                 st, pdata = await self._http.request_json(
                     "GET", f"{gw.http_base}/profiles/{urllib.parse.quote(env_id, safe='')}", gw=gw, retries=1
                 )
@@ -316,6 +320,9 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
                 return text, img_bytes, meta
 
             except const.HarnessError as he:
+                if he.error_code == dlg.OPEN_CODE:
+                    last_err = he
+                    continue
                 if he.error_code == "ENV_HANDOFF_PENDING":
                     broken = self._sessions.pop(env_id, None)
                     if broken is not None:
@@ -345,6 +352,8 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
                     last_err = he
             except (TimeoutError, asyncio.TimeoutError, ConnectionError, OSError) as net_exc:
                 last_err = net_exc
+                if isinstance(net_exc, (TimeoutError, asyncio.TimeoutError)):
+                    await dlg.raise_if_page_stuck(self._sessions.get(env_id))
 
             broken = self._sessions.pop(env_id, None)
             if broken is not None:
@@ -713,6 +722,13 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
                     if not kind:
                         raise const.HarnessError(f"Action at index {idx} missing 'type'.", "BAD_REQUEST", 400)
 
+                    if kind in dlg.ACTIONS:
+                        step_results.append({"step": idx, "type": kind, **await dlg.resolve(cdp, kind, step)})
+                        continue
+                    if cdp.open_dialogs:
+                        stopped_at_step, stopped_reason = idx, "js_dialog_opened"
+                        break
+
                     if pre_gate == "handoff_required" and pre_reason == "captcha_challenge" and kind in (
                         "click", "double_click", "right_click", "type", "fill", "press"
                     ):
@@ -923,7 +939,7 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
                         raise const.HarnessError(
                             f"Unsupported action type '{kind}'. Supported: click, double_click, right_click, hover, "
                             "type, fill, press, scroll, navigate, reload, back, forward, switch_tab, "
-                            "back_or_close_popup, new_tab, wait.",
+                            "back_or_close_popup, new_tab, wait, accept_dialog, dismiss_dialog.",
                             "BAD_REQUEST",
                             400,
                         )
@@ -977,6 +993,10 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin):
                 return f"{obs_text}\n{summary_line}", obs_img, obs_meta
 
             except const.HarnessError as he:
+                if he.error_code == dlg.OPEN_CODE:
+                    n = len(step_results)
+                    tail = f"[BATCH_ACT: step {n} ({actions[n].get('type')}) is waiting on this dialog | steps={json.dumps(step_results, ensure_ascii=False)}]"
+                    return f"{dlg.receipt(cdp)}\n{tail}", None, {"stopped_at_step": n, "reason": "js_dialog_opened"}
                 if he.error_code == "ENV_HANDOFF_PENDING":
                     broken = self._sessions.pop(clean_eid, None)
                     if broken is not None:

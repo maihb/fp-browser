@@ -17,6 +17,7 @@ from . import config as cfg
 from . import singbox_relay
 from . import storage_layout
 from . import ui_assets
+from . import uploads
 from .browser_engine import resolve_browser_user
 from .manager import FingerprintManager
 
@@ -716,6 +717,14 @@ class AsyncHTTPServer:
                     return
             else:
                 clen = 0
+            parsed = urllib.parse.urlsplit(full_target)
+            path = parsed.path
+            # 要上传到网页的文件可能有几 GB：边收边写盘，不受下面 1 MB 的限制。
+            if clen >= 0 and uploads.is_upload_path(path):
+                self._require_internal(headers)
+                res = await uploads.handle(self.mgr, method, path, headers, clen, reader, body_buf)
+                await self._send_json(writer, 200, res)
+                return
             if clen < 0 or clen > 1048576:
                 await self._send_json(writer, 400, {"ok": False, "error": "Payload Too Large", "error_code": "BAD_REQUEST"})
                 return
@@ -725,8 +734,6 @@ class AsyncHTTPServer:
                     break
                 body_buf += chunk
             raw_body = body_buf[:clen] if clen else b""
-            parsed = urllib.parse.urlsplit(full_target)
-            path = parsed.path
 
             # 1. Public Unauthenticated Endpoints (minimal attack surface, zero sensitive data)
             if await self._handle_public_route(writer, method, path, parsed, headers, raw_body):

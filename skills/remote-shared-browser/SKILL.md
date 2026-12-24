@@ -22,7 +22,8 @@ Always prefer the **`fp_browser` MCP tools** (registered in Hermes as `mcp__fp_b
 | `fp_list_envs` | `mcp__fp_browser__fp_list_envs` | List authorized workspaces, `tags`, `pool_eligible` (`true` = in auto-allocation pool; `false` = protected explicit-only account), border colors, running state, `availability`, active tab summary, lease status, and handoff state. Accepts optional `tag` filter (comma-separated for multi-tag AND matching). |
 | `fp_claim_env` | `mcp__fp_browser__fp_claim_env` | Claim an exclusive workspace lease (`env_id` or `"auto"`, optionally filtered by `tags: [...]` when claiming from the auto-allocation pool; workspaces with `pool_eligible=false` are skipped by `"auto"` and require an explicit `env_id`) and start the workspace in the background without stealing desktop focus. |
 | `fp_observe` | `mcp__fp_browser__fp_observe` | Read-only workspace snapshot returning a 5-line HUD header, `@eN` interactive refs, and optional out-of-band `[N]` visual marks (`mode="som"`). |
-| `fp_act` | `mcp__fp_browser__fp_act` | Execute single or batched native actions (`click`, `type`, `fill`, `press`, `scroll`, `navigate`, `switch_tab`, `back_or_close_popup`) with automatic micro-settle and popup tab following. |
+| `fp_act` | `mcp__fp_browser__fp_act` | Execute single or batched native actions (`click`, `type`, `fill`, `press`, `scroll`, `navigate`, `switch_tab`, `back_or_close_popup`, `accept_dialog`, `dismiss_dialog`) with automatic micro-settle and popup tab following. |
+| `fp_upload_files` | `mcp__fp_browser__fp_upload_files` | Attach files from the machine running the MCP server to the page's upload button (`paths` + `ref`/`mark`/coordinates). |
 | `fp_verify_readonly` | `mcp__fp_browser__fp_verify_readonly` | Independent hardware-enforced read-only inspection (`mode="som"`), automatically acquiring and releasing a short-lived `readonly` lease. |
 | `fp_request_handoff` | `mcp__fp_browser__fp_request_handoff` | Pause automation on `env_id`, focus its color-coded window (with a `#DC2626` pending border), and request human assistance on the remote desktop. |
 | `fp_release_env` | `mcp__fp_browser__fp_release_env` | Release the exclusive workspace lease when your task finishes. |
@@ -59,6 +60,15 @@ Combine predictable form or search flows into one `fp_act` call to minimize roun
 }
 ```
 If an intermediate step triggers a top-level navigation, opens a new `target="_blank"` tab (automatically followed via CDP `sessionId` without stealing X11 window focus), or triggers a dialog, `fp_act` safely halts remaining steps (`stopped_at_step`) and returns the new page snapshot.
+
+### Uploading Files
+1. Find the page's upload button with `fp_observe`, then call `fp_upload_files(env_id=..., paths=["/abs/path/video.mp4"], ref="@e5")`. **Never click an upload button with `fp_act`**: it opens an OS file dialog on the shared desktop that only a human can close.
+2. `NO_FILE_CHOOSER` means the click opened a menu or something else: observe again and target the item that opens the chooser. For drag-and-drop areas without a button, omit the target to use the page's own file input.
+3. The tool returns once the page has the files. The site still uploads and processes them, so keep observing (`{"type": "wait", "ms": 5000}`) until its preview or progress is complete before pressing publish.
+4. After publishing, confirm the result on the page (success message or the post itself) before reporting it. If the outcome is unclear, check the account's post list instead of publishing again.
+
+### Page Dialogs
+When a result starts with `[JS_DIALOG_OPEN: ...]`, the page is paused until `fp_act` answers with `accept_dialog` or `dismiss_dialog`. For `beforeunload`, accepting leaves the page and discards unsaved input. An unanswered dialog is cancelled when you release the workspace. `PAGE_UNRESPONSIVE` usually means a dialog was left behind by an interrupted session: navigate to the page again, or hand off to the operator.
 
 ---
 

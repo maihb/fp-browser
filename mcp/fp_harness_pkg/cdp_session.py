@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover
 
 from . import config as cfg
 from . import constants as const
+from . import dialog_actions as dlg
 
 
 class NativeCDPSession:
@@ -60,12 +61,13 @@ class NativeCDPSession:
         self._target_to_session: dict[str, str] = {}
 
         # Event-driven micro-settle counters
-        self.inflight_requests: set[str] = set()
+        self.inflight_requests: dict[str, float] = {}  # requestId -> start time
         self.last_net_activity_mono: float = 0.0
         self.last_nav_mono: float = 0.0
         self.last_load_fired_mono: float = 0.0
         self.new_popup_queue: list[str] = []
         self.open_dialogs: list[dict[str, str]] = []
+        self.event_listeners: list[Any] = []
         self._action_window_until_mono: float = 0.0
 
         # Viewport, image scale & ref state
@@ -293,6 +295,8 @@ class NativeCDPSession:
         params = pkt.get("params") if isinstance(pkt.get("params"), dict) else {}
         sid = str(pkt.get("sessionId") or "")
         now = time.monotonic()
+        for listener in list(self.event_listeners):
+            listener(method, params, sid)
 
         if method in ("Target.targetCreated", "Target.targetInfoChanged"):
             tinfo = params.get("targetInfo")
@@ -362,15 +366,17 @@ class NativeCDPSession:
         elif sid and sid == self.active_session_id:
             if method == "Network.requestWillBeSent":
                 rtype = str(params.get("type") or "")
-                if rtype in ("Document", "XHR", "Fetch"):
+                # 跨域 iframe 的文档请求，结束事件只发给 iframe 自己的会话，在这里会永远算作没结束。
+                foreign_doc = rtype == "Document" and params.get("frameId") not in (None, self.active_target_id)
+                if rtype in ("Document", "XHR", "Fetch") and not foreign_doc:
                     rid = str(params.get("requestId") or "")
                     if rid:
-                        self.inflight_requests.add(rid)
+                        self.inflight_requests[rid] = now
                         self.last_net_activity_mono = now
             elif method in ("Network.loadingFinished", "Network.loadingFailed"):
                 rid = str(params.get("requestId") or "")
                 if rid in self.inflight_requests:
-                    self.inflight_requests.discard(rid)
+                    self.inflight_requests.pop(rid, None)
                     self.last_net_activity_mono = now
             elif method == "Page.frameScheduledNavigation":
                 self.last_nav_mono = now
@@ -388,6 +394,11 @@ class NativeCDPSession:
                     "type": str(params.get("type") or "alert"),
                     "message": str(params.get("message") or "")[:200],
                 })
+                for fut in self._pending.values():
+                    if not fut.done():
+                        fut.set_exception(dlg.open_error())
+            elif method == "Page.javascriptDialogClosed":
+                self.open_dialogs.clear()
 
     async def send(
         self,
@@ -631,12 +642,16 @@ class NativeCDPSession:
         init_wait = max(0.080, min(0.500, base_wait_ms / 1000.0))
         await asyncio.sleep(init_wait)
 
+        def busy() -> bool:
+            # 动作之前就挂着的长轮询、流式请求和这次动作无关，等它们只会每次都等到上限。
+            return any(began >= start - 1.0 for began in self.inflight_requests.values())
+
         followed = await self.check_and_follow_popup()
         if followed:
             await asyncio.sleep(0.18)
 
         had_activity = (
-            bool(self.inflight_requests)
+            busy()
             or self.last_nav_mono >= start - 0.05
             or self.last_net_activity_mono >= start - 0.05
             or followed
@@ -653,7 +668,7 @@ class NativeCDPSession:
                 break
             now = time.monotonic()
             nav_recent = (now - self.last_nav_mono) < 0.22 and self.last_load_fired_mono < self.last_nav_mono
-            if not self.inflight_requests and not nav_recent:
+            if not busy() and not nav_recent:
                 if quiet_since is None:
                     quiet_since = now
                 elif (now - quiet_since) >= 0.15:

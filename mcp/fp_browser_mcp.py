@@ -38,6 +38,7 @@ from fp_harness_core import (  # noqa: E402
     redact_secrets,
     sanitize_public_dict,
 )
+from fp_harness_pkg.uploads import TOOL_SPEC as UPLOAD_TOOL_SPEC  # noqa: E402
 
 SERVER_NAME = "fp-browser-mcp"
 SERVER_VERSION = "2.0.0"
@@ -210,8 +211,10 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                                     "back_or_close_popup",
                                     "new_tab",
                                     "wait",
+                                    "accept_dialog",
+                                    "dismiss_dialog",
                                 ],
-                                "description": "Action type to perform.",
+                                "description": "Action type to perform. accept_dialog / dismiss_dialog answer the page's own alert/confirm/prompt/leave-page dialog.",
                             },
                             "ref": {
                                 "type": "string",
@@ -285,6 +288,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "required": ["env_id", "actions"],
         },
     },
+    UPLOAD_TOOL_SPEC,
     {
         "name": "fp_verify_readonly",
         "description": (
@@ -475,6 +479,11 @@ class DualFramingStdioServer:
                     "content": self._build_content_blocks(text, img),
                     "isError": False,
                 }
+
+            if name == "fp_upload_files":
+                env_id = _validate_mcp_env_id(args.get("env_id"), allow_auto=False)
+                text, img, _ = await self.core.upload_files(env_id, args)
+                return {"content": self._build_content_blocks(text, img), "isError": False}
 
             if name == "fp_verify_readonly":
                 env_id = _validate_mcp_env_id(args.get("env_id"), allow_auto=False)

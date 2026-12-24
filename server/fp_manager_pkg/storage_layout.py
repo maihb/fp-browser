@@ -1,7 +1,7 @@
 """Keeps account data apart from what needs no backup: caches and downloads live on their own mounts.
 
 /profile    登录状态、标签页、环境配置、字体 —— 备份这一个目录就够
-/downloads  浏览器下载的文件，按环境分目录
+/downloads  浏览器下载的文件，按环境分目录；AI 要上传到网页的文件暂存在 .uploads/ 下
 /cache      可以重新生成的缓存，随时可删
 """
 
@@ -43,6 +43,11 @@ def cache_dir(env_id: str) -> Path:
 
 def downloads_dir(env_id: str) -> Path:
     return cfg.DOWNLOADS_ROOT / env_id
+
+
+def uploads_dir(env_id: str) -> Path:
+    # 环境 ID 不会以点开头，不会和某个环境的下载目录撞名。
+    return cfg.DOWNLOADS_ROOT / ".uploads" / env_id
 
 
 def _chown(path: Path, browser_user: str | None, *, recursive: bool = False) -> None:
@@ -96,7 +101,7 @@ def relocate_caches(user_data_dir: Path, env_id: str, browser_user: str | None) 
 
 
 def remove_env_dirs(env_id: str) -> None:
-    for path in (cache_dir(env_id), downloads_dir(env_id)):
+    for path in (cache_dir(env_id), downloads_dir(env_id), uploads_dir(env_id)):
         shutil.rmtree(path, ignore_errors=True)
 
 

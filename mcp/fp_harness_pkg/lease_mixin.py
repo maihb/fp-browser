@@ -11,6 +11,7 @@ import urllib.parse
 from . import cdp_session
 from . import config as cfg
 from . import constants as const
+from . import dialog_actions as dlg
 
 
 class HarnessLeaseMixin:
@@ -384,6 +385,7 @@ class HarnessLeaseMixin:
         async with self._op_lock_for(clean_eid):
             sess = self._sessions.pop(clean_eid, None)
             if sess is not None:
+                await dlg.cancel_leftover(sess)
                 await sess.close()
             rec = self._leases.pop((clean_eid, "exclusive"), None)
             if rec is None:
@@ -480,6 +482,7 @@ class HarnessLeaseMixin:
         gw = self._get_gw() if self._gw is not None else None
         for sess in list(self._sessions.values()):
             try:
+                await dlg.cancel_leftover(sess)
                 await sess.close()
             except Exception:
                 pass
