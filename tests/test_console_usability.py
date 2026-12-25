@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -102,21 +103,19 @@ async def test_exit_ip_lifecycle_and_not_exposed_to_agents() -> None:
             hdrs = {"X-CSRF-Token": await env.admin_login(sess)}
             check_url = f"{env.mgr_base}/api/profiles/env-01/check-exit"
 
-            assert (await _profile(sess, env, "env-01"))["exit"] is None
-            async with sess.post(check_url, json={}, headers=hdrs) as resp:
-                assert resp.status == 400, "a stopped workspace has no exit"
-
             await env.mgr.start_profile("env-01", focus_window=False)
             with mock.patch(PROBE, return_value=dict(UK_EXIT)) as probe:
                 got = await _wait_exit(sess, env, "env-01", "ok")
                 assert got["ip"] == UK_EXIT["ip"] and got["timezone_match"] is False
                 assert probe.call_args.args[0] is None, "no proxy configured, lookup must go out directly"
+                await asyncio.gather(*(e.exit_task for e in env.mgr.idle_exits.values() if e.exit_task))
+                looked_up = probe.call_count  # 其他停着的环境也各查一次
                 for _ in range(3):
                     await _profile(sess, env, "env-01")
-                assert probe.call_count == 1, "polling must reuse the cached result"
+                assert probe.call_count == looked_up, "polling must reuse the cached result"
                 async with sess.post(check_url, json={}, headers=hdrs) as resp:
                     assert (await resp.json())["exit"]["ip"] == UK_EXIT["ip"]
-                assert probe.call_count == 2, "manual check must bypass the cache"
+                assert probe.call_count == looked_up + 1, "manual check must bypass the cache"
 
             agent_view = await env.mgr.agent_list_profiles()
             assert agent_view["profiles"] and all("exit" not in p for p in agent_view["profiles"])
@@ -127,7 +126,87 @@ async def test_exit_ip_lifecycle_and_not_exposed_to_agents() -> None:
             assert failed["state"] == "error" and failed["error"] == "boom" and "ip" not in failed
 
             await env.mgr.stop_profile("env-01")
-            assert (await _profile(sess, env, "env-01"))["exit"] is None
+            with mock.patch(PROBE, return_value=dict(UK_EXIT)) as probe:
+                assert (await _wait_exit(sess, env, "env-01", "ok"))["ip"] == UK_EXIT["ip"], "still shown once stopped"
+                assert probe.call_args.args[0] is None
+
+
+def _port_open(port: int) -> bool:
+    with socket.socket() as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+@_async_test
+async def test_exit_of_stopped_workspace_is_checked_without_starting_the_browser() -> None:
+    async with ClusterTestEnv() as env:
+        await env.mgr.update_profile("env-01", {"proxy": "socks5://198.51.100.1:1080", "timezone": "Europe/London"})
+        own_port = int(env.mgr.find_profile("env-01")["cdp_port"]) + env.relay_offset
+        ports: list[int] = []
+
+        def _probe(port: int | None, *_args: object) -> dict:
+            assert port is not None and _port_open(port), "the lookup must go through a live relay, never directly"
+            ports.append(port)
+            return dict(UK_EXIT)
+
+        async with _browser_session() as sess:
+            hdrs = {"X-CSRF-Token": await env.admin_login(sess)}
+            check_url = f"{env.mgr_base}/api/profiles/env-01/check-exit"
+            with mock.patch(PROBE, side_effect=_probe):
+                got = await _wait_exit(sess, env, "env-01", "ok")
+                assert got["ip"] == UK_EXIT["ip"] and got["timezone_match"] is True
+                assert len(ports) == 1 and ports[0] != own_port, "must not take the port the browser will use"
+                assert not _port_open(ports[0]), "the temporary relay must be closed afterwards"
+                await _profile(sess, env, "env-01")
+                assert len(ports) == 1, "polling must reuse the cached result"
+                async with sess.post(check_url, json={}, headers=hdrs) as resp:
+                    assert (await resp.json())["exit"]["state"] == "ok"
+                assert len(ports) == 2, "manual check must bypass the cache"
+            assert not env.mgr.runtimes and not env.chromes, "checking must not launch a browser"
+            assert not (await _profile(sess, env, "env-01"))["running"]
+
+            # 换代理后旧结果立刻作废；代理不通要如实显示，不能退回直连去查。
+            await env.mgr.update_profile("env-01", {"proxy": "socks5://198.51.100.2:1080"})
+            with mock.patch(PROBE, side_effect=ConnectionError("boom")) as probe:
+                failed = await _wait_exit(sess, env, "env-01", "error")
+                assert failed["error"] == "boom" and "ip" not in failed
+                assert all(call.args[0] is not None for call in probe.call_args_list)
+
+            # 启动后改用运行实例自己的检测结果。
+            await env.mgr.start_profile("env-01", focus_window=False)
+            with mock.patch(PROBE, side_effect=_probe):
+                assert (await _wait_exit(sess, env, "env-01", "ok"))["ip"] == UK_EXIT["ip"]
+                assert ports[-1] == own_port
+
+
+@_async_test
+async def test_exit_lookups_of_stopped_workspaces_are_limited_and_pruned() -> None:
+    from fp_manager_pkg import exit_probe
+
+    async with ClusterTestEnv() as env:
+        for i in range(6):
+            await env.mgr.create_profile({"id": f"idle-{i}", "proxy": f"socks5://198.51.100.{i + 10}:1080"})
+        lock, active, peak = threading.Lock(), 0, 0
+
+        def _probe(*_args: object) -> dict:
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return dict(UK_EXIT)
+
+        with mock.patch(PROBE, side_effect=_probe):
+            env.mgr.refresh_stale_exit_info()
+            await asyncio.gather(*(e.exit_task for e in env.mgr.idle_exits.values() if e.exit_task))
+        done = [k for k, e in env.mgr.idle_exits.items() if e.exit_info]
+        assert {"env-01", *(f"idle-{i}" for i in range(6))} <= set(done)
+        assert peak <= exit_probe.IDLE_CONCURRENCY
+        await env.mgr.delete_profile("idle-0")
+        env.mgr.refresh_stale_exit_info()
+        assert "idle-0" not in env.mgr.idle_exits
 
 
 @_async_test

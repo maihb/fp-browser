@@ -64,7 +64,7 @@ class ProfileRuntime:
         self.launched_media_device_mode = launched_media_device_mode
         self.runtime_metadata = dict(runtime_metadata) if runtime_metadata else {}
         self.started_at = cfg.utc_now_iso()
-        # 出口 IP 缓存挂在运行实例上：浏览器停掉就作废，换代理节点时按 exit_proxy 判旧。
+        # 运行期间的出口 IP 缓存挂在运行实例上，浏览器停掉就作废（停着时的另存，见 exit_probe.IdleExit）。
         self.exit_info: dict | None = None
         self.exit_error = ""
         self.exit_proxy: str | None = None
@@ -109,6 +109,7 @@ class FingerprintManager(
         self._init_lease_state()
         self._init_handoff_state()
         self._init_resume_state()
+        self._init_exit_state()
 
     def _get_profile_lock(self, env_id: str) -> asyncio.Lock:
         if env_id not in self.profile_locks:
@@ -813,7 +814,7 @@ class FingerprintManager(
         for prof in profs_raw:
             item = await self.serialize_profile(prof, active_id)
             # 只给管理台；serialize_profile 也供 Agent 网关使用，不往那边带出口信息。
-            item["exit"] = self._public_exit(self.runtimes.get(prof["id"]))
+            item["exit"] = self.public_exit_of(prof)
             out.append(item)
         palette_out = [{"key": k, "label": lbl, "hex": hx} for k, lbl, hx in cfg.PALETTE_LIST]
         scr_w, scr_h = fingerprint_env.get_desktop_screen_size()

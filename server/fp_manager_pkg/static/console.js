@@ -558,10 +558,11 @@ async function checkExit(id) {
 
 function exitLineHtml(p) {
   const x = p.exit;
-  if (!p.running || !x) return '';
+  if (!x) return '';
   if (x.state === 'ok') {
     const place = [x.country, x.city].filter(Boolean).join(' ');
-    const tip = ['出口 ' + x.ip, place, x.isp, x.timezone, '延迟 ' + x.latency_ms + ' ms', '点击重新检测'].filter(Boolean).join('\n');
+    const mins = x.checked_at ? Math.max(0, Math.round((Date.now() - Date.parse(x.checked_at)) / 60000)) : 0;
+    const tip = ['出口 ' + x.ip, place, x.isp, x.timezone, '延迟 ' + x.latency_ms + ' ms', (mins ? mins + ' 分钟前' : '刚刚') + '检测', '点击重新检测'].filter(Boolean).join('\n');
     const warn = x.timezone_match === false
       ? '<div class="cell-secondary exit-warn" title="' + esc('环境时区 ' + p.timezone + '，出口所在时区 ' + x.timezone) + '">时区不符 · 出口 ' + esc(x.timezone) + '</div>'
       : '';
@@ -571,7 +572,7 @@ function exitLineHtml(p) {
       '</button>' + warn;
   }
   if (x.state === 'error' && !x.checking) {
-    return '<button type="button" class="exit-line exit-err" title="' + esc(x.error) + '" onclick="checkExit(\'' + esc(p.id) + '\')">出口检测失败 · 点击重试</button>';
+    return '<button type="button" class="exit-line exit-err" title="' + esc(x.error) + '" onclick="checkExit(\'' + esc(p.id) + '\')">' + (p.has_proxy ? '代理不通' : '出口检测失败') + ' · 点击重试</button>';
   }
   return '<div class="cell-secondary">正在查询出口 IP…</div>';
 }
@@ -720,7 +721,7 @@ function render() {
     } else if (p.proxy_apply_status === 'applied') {
       proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div>' + (exitHtml || '<div class="cell-secondary" style="color:#047857">代理已生效</div>');
     } else if (p.has_proxy) {
-      proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div><div class="cell-secondary">已配置 · 启动后生效</div>';
+      proxyHtml = '<div class="cell-primary mono" title="' + esc(p.proxy_masked) + '">' + esc(p.proxy_masked) + '</div>' + (exitHtml || '<div class="cell-secondary">已配置 · 启动后生效</div>');
     }
 
     const poolOk = p.pool_eligible !== false;
