@@ -16,6 +16,7 @@ except ImportError:  # pragma: no cover
     websockets = None  # type: ignore[assignment]
     ws_exc = None  # type: ignore[assignment]
 
+from . import captcha_widgets as captcha
 from . import config as cfg
 from . import constants as const
 from . import dialog_actions as dlg
@@ -89,12 +90,14 @@ class NativeCDPSession:
         self.last_compliance_reason: str = ""
         self.last_ax_texts: list[str] = []
         self._last_compliance_url: str = ""
+        self.captcha = captcha.State()
 
     def clear_compliance_state(self) -> None:
         self.last_compliance_gate = "clear"
         self.last_compliance_reason = ""
         self.last_ax_texts = []
         self._last_compliance_url = ""
+        self.captcha = captcha.State()
 
     @property
     def is_open(self) -> bool:

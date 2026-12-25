@@ -15,6 +15,7 @@ import urllib.parse
 
 from PIL import Image
 
+from . import captcha_widgets as captcha
 from . import cdp_session
 from . import config as cfg
 from . import constants as const
@@ -183,6 +184,7 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin, uploads.HarnessUploadMix
         gate_status, gate_reason = obs.detect_passive_compliance_gate(
             cdp.active_url, cdp.active_title, ax_texts, refs
         )
+        gate_status, gate_reason, captcha_notice = captcha.check(cdp, snap_res, lease.env_id, gate_status, gate_reason)
         cdp.last_compliance_gate = gate_status
         cdp.last_compliance_reason = gate_reason
         cdp.last_ax_texts = list(ax_texts[:160])
@@ -213,6 +215,8 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin, uploads.HarnessUploadMix
                 f"verification challenges. Call fp_request_handoff(env_id='{lease.env_id}', reason='{gate_reason}') "
                 "to hand control to the human operator."
             )
+        if captcha_notice:
+            body_lines.append(captcha_notice)
         if cdp.open_dialogs:
             for dg in cdp.open_dialogs[-2:]:
                 body_lines.append(f"DIALOG ({dg['type']}): {dg['message']}")
@@ -597,6 +601,7 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin, uploads.HarnessUploadMix
             jy = max(-max_jy, min(max_jy, random.gauss(0.0, max(0.3, min(vis_h * 0.06, 2.2)))))
             qx = inp.quantize_coord(cx + jx, cdp.css_w, cdp.dpr)
             qy = inp.quantize_coord(cy + jy, cdp.css_h, cdp.dpr)
+            await captcha.refuse_click(cdp, act, qx, qy)
             return qx, qy, entry
 
         if "x" in act or "y" in act:
@@ -614,6 +619,7 @@ class BrowserHarnessCore(lease_mixin.HarnessLeaseMixin, uploads.HarnessUploadMix
                 shot_css_w=cdp.shot_css_w,
                 shot_css_h=cdp.shot_css_h,
             )
+            await captcha.refuse_click(cdp, act, qx, qy)
             return qx, qy, None
 
         raise const.CoordValidationError(
