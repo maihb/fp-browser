@@ -253,14 +253,14 @@ if [ "$RDP_UID" != "0" ] && [ ! -e "/run/xrdp/sockdir/${RDP_UID}" ]; then
   ln -s /run/xrdp/sockdir/0 "/run/xrdp/sockdir/${RDP_UID}"
 fi
 
-# Generate persistent self-signed TLS cert inside /etc/xrdp if absent
-if [ ! -f /etc/xrdp/cert.pem ] || [ ! -f /etc/xrdp/key.pem ]; then
-  openssl req -x509 -newkey rsa:2048 -nodes \
-    -keyout /etc/xrdp/key.pem -out /etc/xrdp/cert.pem \
-    -days 3650 -subj "/CN=${TLS_CN}" >/dev/null 2>&1
-  chmod 600 /etc/xrdp/key.pem
-  chmod 644 /etc/xrdp/cert.pem
+# Self-signed RDP cert, kept in /profile: a rebuilt container must not make clients trust a new one
+TLS_DIR=/profile/_fp_manager/tls; mkdir -p "$TLS_DIR"; chown root:root "$TLS_DIR"; chmod 700 "$TLS_DIR"
+if [ ! -s "$TLS_DIR/key.pem" ] || ! openssl x509 -checkend 2592000 -noout -in "$TLS_DIR/cert.pem" >/dev/null 2>&1; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=${TLS_CN}" \
+    -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>&1
 fi
+install -m 600 "$TLS_DIR/key.pem" /etc/xrdp/key.pem
+install -m 644 "$TLS_DIR/cert.pem" /etc/xrdp/cert.pem
 
 # Apply modular xrdp, Openbox, tint2, and noVNC static assets
 ln -sf /etc/xrdp/km-00000409.ini /etc/xrdp/km-00000804.ini

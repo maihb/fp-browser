@@ -476,6 +476,62 @@ def test_taskbar_clock_follows_the_focused_workspace(tmp_path: Path) -> None:
     assert "panel_items = ETSE" in rc and rc.count("execp = new") == 2 and "/run/fp-clock.txt" in rc
 
 
+def test_taskbar_titles_start_with_the_workspace_name() -> None:
+    from taskbar_titles import TaskbarTitles, format_title
+
+    shop = {"id": "shop-01", "name": "店铺A"}
+    assert format_title(shop, "订单 - 后台 - Chromium") == "店铺A · 订单 - 后台"
+    assert format_title(shop, "订单 - Google Chrome") == "店铺A · 订单"
+    assert format_title({"id": "shop-01", "name": " "}, "Chromium 使用技巧 - Chromium") == "shop-01 · Chromium 使用技巧"
+    assert format_title({"id": "x", "name": "一二三四五六七八九十一二三四五"}, "a") == "一二三四五六七八九十一二三… · a"
+
+    windows = {1: ["订单 - Chromium", "订单 - Chromium"], 2: ["", ""]}
+    watched, writes = [], []
+
+    def write(wid, text):
+        writes.append(text)
+        windows[wid][1] = text
+
+    titles = TaskbarTitles(lambda wid: tuple(windows[wid]), write, watched.append)
+    assert titles.assign(1, shop) is True and windows[1][1] == "店铺A · 订单"
+    assert titles.assign(1, shop) is False and titles.refresh(1) is False, "its own write must not trigger another one"
+    windows[1] = ["首页 - Chromium", "首页 - Chromium"]  # the window manager resets it when the page title changes
+    assert titles.refresh(1) is True and windows[1][1] == "店铺A · 首页"
+    titles.assign(1, {"id": "shop-01", "name": "店铺B"})
+    assert windows[1] == ["首页 - Chromium", "店铺B · 首页"], "the real window title stays untouched"
+    assert titles.assign(2, shop) is False, "a window without a title yet is left alone"
+    assert watched == [1, 2] and len(writes) == 3
+    titles.keep_only([2])
+    assert titles.refresh(1) is False
+
+    decor = (SERVER_DIR / "fp_decor.py").read_text(encoding="utf-8")
+    assert "titles.assign(wid, matched_prof)" in decor and "titles.refresh(ev.xproperty.window)" in decor
+    assert "taskbar_titles.py" in (SERVER_DIR / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_rdp_certificate_survives_container_rebuilds(tmp_path: Path) -> None:
+    import subprocess
+
+    entry = (SERVER_DIR / "entrypoint.sh").read_text(encoding="utf-8")
+    block = entry[entry.index("TLS_DIR=/profile"):entry.index("# Apply modular xrdp")].replace("chown root:root", ": chown")
+
+    def boot(container: str) -> bytes:
+        xrdp = tmp_path / container
+        xrdp.mkdir()
+        script = block.replace("/profile/", f"{tmp_path}/profile/").replace("/etc/xrdp/", f"{xrdp}/")
+        subprocess.run(["sh", "-ec", "TLS_CN=desk.example.com\n" + script], check=True)
+        assert (xrdp / "key.pem").stat().st_mode & 0o777 == 0o600
+        return (xrdp / "cert.pem").read_bytes()
+
+    first = boot("a")
+    assert boot("b") == first, "a rebuilt container must present the same certificate"
+    tls = tmp_path / "profile/_fp_manager/tls"
+    assert tls.stat().st_mode & 0o777 == 0o700
+    (tls / "cert.pem").write_text("broken")
+    renewed = boot("c")
+    assert renewed != first and b"BEGIN CERTIFICATE" in renewed
+
+
 @_async_test
 async def test_decor_state_reports_the_timezone_the_browser_was_launched_with() -> None:
     async with ClusterTestEnv() as env:

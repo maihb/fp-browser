@@ -32,7 +32,9 @@
 | **识别嵌在页面里的人机验证** | 登录页、表单里嵌的 Turnstile、reCAPTCHA、hCaptcha 也能认出来，AI 不会去点它。Turnstile 常常自己就通过了，所以先只提示 AI 等一等、其他内容照常填；没通过或弹出选图题时再交给人工。上游只认整页拦截和写在主页面里的文案 |
 | **AI 用完可以关浏览器** | `fp_release_env` 加上 `stop_browser: true`，做完一个账号就关掉它的浏览器，适合账号多、内存不够同时开的情况。登录状态和标签页保留，下次领取时自动恢复；默认不关 |
 | **AI 操作更快** | 页面上有长连接或跨域 iframe 时，不再每个动作都等满 2.5 秒；操作不在前台的标签页，点击不再要等 15 秒，也不会切走你正在看的窗口 |
+| **任务栏显示环境名** | 任务栏上每个窗口写成“环境名 · 网页标题”，几个环境开着同一个网站也分得清，改名后立即更新；上游显示“网页标题 - Chromium”。只改任务栏显示的文字，浏览器本身和网页看到的内容不变 |
 | **任务栏时钟跟随环境** | 桌面右下角显示当前窗口所属环境的城市和当地时间，切换窗口随之变化（上游固定显示容器的 UTC 时间） |
+| **升级后不用重新信任证书** | 远程桌面的证书存在 `profile/` 里，重建容器仍用同一张；上游每次重建都换新证书，客户端又要弹窗确认一次 |
 | **更流畅的 RDP** | 默认 RFX 优先、60fps 帧间隔，H.264 备用码率上限提高到 16 Mbps |
 
 > 出口归属地由环境通过自己的出口访问 `ip-api.com` 查询；查询失败时改用 `api.ipify.org` 或 `checkip.amazonaws.com`，只取 IP。管理台打开期间，运行中的环境约每 10 分钟查一次；停着的约每 30 分钟一次。查配了代理的停止环境时，会临时起一个代理进程，查完就关，不启动浏览器，也不会改用直连去查。
@@ -245,13 +247,14 @@ cdp.example.com {
 
 | 宿主机目录 | 容器内 | 内容 | 要备份吗 |
 | :--- | :--- | :--- | :--- |
-| `./profile` | `/profile` | 各环境的登录状态、标签页、指纹与代理配置、自定义字体 | **要**，丢了每个账号都得重新登录 |
+| `./profile` | `/profile` | 各环境的登录状态、标签页、指纹与代理配置、自定义字体，远程桌面的证书和私钥 | **要**，丢了每个账号都得重新登录 |
 | `./downloads` | `/downloads` | 浏览器下载的文件，按环境分目录；`.uploads/` 是 AI 上传时的中转文件，7 天没再用到就自动删除 | 自己决定 |
 | `./cache` | `/cache` | 网页缓存、脚本缓存、着色器缓存等 | 不用，停掉容器后可以直接删 |
 
 - Chromium 不支持单独指定大部分缓存的位置，所以 `profile/` 里的缓存目录是指向 `/cache` 的符号链接，备份工具保存链接本身即可，不要跟随。
 - 从旧版本或上游升级：以前下载的文件在容器内的 `/home/fpbrowser/Downloads`，**重建就没了**，要留的先用 `docker cp fp-browser:/home/fpbrowser/Downloads .` 取出来。改过 `compose.yaml` 的，加上后两个挂载再重建。第一次启动会自动把缓存搬出 `profile/`，缓存多时要多等几秒。
 - 恢复：停掉容器，还原 `profile/`，再启动。`cache/` 不用恢复，文件属主会自动修正。
+- 从没有这项的旧版本升级，证书会最后换一次，客户端要再点一次信任。不想点就在重建前把旧证书带过来：`docker exec fp-browser sh -c 'mkdir -p /profile/_fp_manager/tls && cp /etc/xrdp/cert.pem /etc/xrdp/key.pem /profile/_fp_manager/tls/'`。要换新证书，删掉 `profile/_fp_manager/tls/` 再重启容器。
 - `profile/` 里有登录状态和代理密码，备份存放的地方必须加密。
 
 ---
@@ -422,6 +425,7 @@ Windows 下将 `command` 替换为 `C:\\Users\\your-user\\.fp-browser-venv\\Scri
 │   │   ├── storage_layout.py            # 把缓存和下载移出账号目录，让 profile/ 只剩要备份的数据
 │   │   └── static/                      # 独立抽离的控制台 HTML/CSS/JS 与 /fp-check 页面
 │   ├── fp_decor.py                      # X11 彩色边框与顶部状态条
+│   ├── taskbar_titles.py                # 任务栏上的“环境名 · 网页标题”
 │   ├── compose.yaml                     # Docker Compose 编排
 │   └── gateway/
 │       ├── Dockerfile                   # fp-gateway 镜像

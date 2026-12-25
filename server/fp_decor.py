@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 import zoneinfo
 
+from taskbar_titles import TaskbarTitles
+
 DISPLAY_NAME = os.environ.get("DISPLAY", ":99").encode("ascii")
 MANAGER_API = os.environ.get("FP_MANAGER_API", "http://127.0.0.1:9300/api/internal/decor-state")
 INTERNAL_TOKEN_FILE = Path(os.environ.get("FP_INTERNAL_TOKEN_FILE", "/run/fp-internal.token"))
@@ -196,6 +198,11 @@ libx11.XGetWindowProperty.argtypes = [
     ctypes.POINTER(ctypes.c_void_p),
 ]
 libx11.XGetWindowProperty.restype = ctypes.c_int
+libx11.XChangeProperty.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+    ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+]
+libx11.XChangeProperty.restype = ctypes.c_int
 libx11.XFree.argtypes = [ctypes.c_void_p]
 libx11.XFree.restype = ctypes.c_int
 libx11.XGetGeometry.argtypes = [
@@ -665,7 +672,21 @@ def main() -> int:
     atom_wm_state = libx11.XInternAtom(dpy, b"_NET_WM_STATE", 0)
     atom_wm_state_above = libx11.XInternAtom(dpy, b"_NET_WM_STATE_ABOVE", 0)
     atom_fp_handoff_head = libx11.XInternAtom(dpy, b"_FP_HANDOFF_HEAD", 0)
+    atom_wm_name = libx11.XInternAtom(dpy, b"_NET_WM_NAME", 0)
+    atom_wm_visible_name = libx11.XInternAtom(dpy, b"_NET_WM_VISIBLE_NAME", 0)
+    atom_utf8 = libx11.XInternAtom(dpy, b"UTF8_STRING", 0)
     empty_input_reg = libxfixes.XFixesCreateRegion(dpy, None, 0)
+
+    def read_titles(wid: int) -> tuple[str, str]:
+        raw = (get_prop_bytes(dpy, wid, atom, atom_utf8) for atom in (atom_wm_name, atom_wm_visible_name))
+        title, shown = (value.decode("utf-8", "ignore") for value in raw)
+        return title, shown
+
+    def write_title(wid: int, text: str) -> None:
+        data = text.encode("utf-8")
+        libx11.XChangeProperty(dpy, wid, atom_wm_visible_name, atom_utf8, 8, 0, data, len(data))
+
+    titles = TaskbarTitles(read_titles, write_title, lambda wid: libx11.XSelectInput(dpy, wid, PROPERTY_CHANGE_MASK))
 
     libx11.XSelectInput(dpy, root, PROPERTY_CHANGE_MASK)
     libx11.XFlush(dpy)
@@ -827,6 +848,8 @@ def main() -> int:
                         guard_handoff_focus(force_refresh_if_needed=True)
                     elif patom in (atom_client_list, atom_client_stacking):
                         need_full_sync = True
+                elif ev.type == PROPERTY_NOTIFY and ev.xproperty.atom in (atom_wm_name, atom_wm_visible_name):
+                    titles.refresh(ev.xproperty.window)
 
             now_mono = time.monotonic()
             if (now_mono - last_fetch_mono) >= POLL_INTERVAL:
@@ -879,6 +902,7 @@ def main() -> int:
 
                     if matched_prof is None:
                         continue
+                    dirty_x11 = titles.assign(wid, matched_prof) or dirty_x11
 
                     r_ret = ctypes.c_ulong()
                     x_ret = ctypes.c_int()
@@ -925,6 +949,7 @@ def main() -> int:
                         entry.was_above = is_head_win
                         dirty_x11 = True
 
+                titles.keep_only(clients)
                 head_wids = new_head_wids
                 for gone_wid in list(overlays.keys()):
                     if gone_wid not in matched_wids:

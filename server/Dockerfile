@@ -121,7 +121,7 @@ RUN set -eux \
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY fp_manager.py /usr/local/bin/fp_manager.py
 COPY fp_manager_pkg /usr/local/bin/fp_manager_pkg
-COPY fp_decor.py /usr/local/bin/fp_decor.py
+COPY fp_decor.py taskbar_titles.py /usr/local/bin/
 COPY novnc_assets /opt/fp-assets/novnc
 COPY desktop_assets /opt/fp-assets/desktop
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/fp_manager.py /usr/local/bin/fp_decor.py /opt/fp-assets/novnc/patch_vnc_html.py
